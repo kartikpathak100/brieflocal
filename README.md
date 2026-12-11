@@ -10,7 +10,7 @@ Native CoreAudio Voice Capture · INT8 Faster-Whisper (`19.0×` RT) · 4-bit/8-b
   <img src="https://img.shields.io/badge/License-Apache--2.0-6366F1?style=for-the-badge" alt="Apache-2.0 License" />
   <img src="https://img.shields.io/badge/Apple_Silicon-MLX_4--bit%20%2F%208--bit-34D399?style=for-the-badge&logo=apple&logoColor=white" alt="Apple Silicon MLX" />
   <img src="https://img.shields.io/badge/Whisper_STT-INT8_CTranslate2-38D5F2?style=for-the-badge" alt="INT8 Whisper" />
-  <img src="https://img.shields.io/badge/Tests-93_Passed-81C995?style=for-the-badge" alt="93 Tests Passed" />
+  <img src="https://img.shields.io/badge/Tests-94_Passed-81C995?style=for-the-badge" alt="94 Tests Passed" />
   <img src="https://img.shields.io/badge/MCP-Ready-9B72CB?style=for-the-badge" alt="MCP Server" />
 </p>
 
@@ -137,7 +137,14 @@ Train and retrain **Qwen 2.5 3B / 7B Instruct** on BriefLocal's grounded 2-pass 
 uv run python -m mlx_lm convert \
   --hf-path /path/to/qwen2.5-brieflocal-merged \
   --mlx-path models/qwen2.5-3b-brieflocal-4bit -q --q-bits 4 --q-group-size 64
+
+# Publish your trained LoRA adapter + metrics card to Hugging Face Hub:
+uv run python -m brieflocal.publish_hf \
+  --repo-id kartikpathak100/brieflocal-qwen2.5-7b-lora \
+  --adapter-dir adapters/colab-qwen2.5-7b-v2
 ```
+
+- **Download Pre-Trained Weights (`v0.2.0` GitHub Release):** [`brieflocal-7b-lora-v2.zip`](https://github.com/kartikpathak100/brieflocal/releases/tag/v0.2.0) (keep binary `.safetensors` in Releases & Hugging Face Hub rather than Git history).
 
 ---
 
@@ -154,7 +161,7 @@ uv run python src/brieflocal/quantize.py
 # 2. Cache INT8 Whisper tiny.en weights locally (one-time)
 uv run python -c "from pathlib import Path; from brieflocal.stt_engine import download_model; download_model('tiny.en', Path('models'))"
 
-# 3. Run the 93-test verification suite
+# 3. Run the 94-test verification suite
 uv run pytest -v
 
 # 4. Launch BriefLocal Studio (native window or loopback browser)
@@ -198,6 +205,7 @@ brieflocal/
 │       ├── quantize.py              # MLX 4-bit/8-bit quantizer & benchmark suite
 │       ├── trainer.py               # Grounded JSONL dataset builder & MLX QLoRA trainer
 │       ├── eval_harness.py          # Held-out 2-pass evaluation harness (Base/v1/v2)
+│       ├── publish_hf.py            # Hugging Face Hub uploader & YAML model card generator
 │       ├── pipeline.py              # 2-pass turn-chunked summarizer & grounding check
 │       ├── llm_engine.py            # Thread-safe MLX inference & 6 meeting workflows
 │       ├── hardware.py              # Per-device RAM/CPU/battery auto-tuner
@@ -210,7 +218,7 @@ brieflocal/
 ├── notebooks/                       # Google Colab T4/L4/A100 QLoRA fine-tuning notebook
 ├── training_data/                   # Grounded Pass-1/Pass-2 JSONL splits (v1 + v2)
 ├── benchmarks/                      # Real M2 quantization JSON + Markdown reports
-├── tests/                           # 93 automated tests (unit, edge-case, QLoRA, MLX, STT)
+├── tests/                           # 94 automated tests (unit, edge-case, QLoRA, MLX, STT)
 ├── STRATEGY.md                      # Competitive analysis & roadmap
 ├── PRIVACY.md & TERMS.md            # Local privacy guarantees & AI disclaimers
 └── THIRD_PARTY_NOTICES.md           # Apache-2.0, MIT, BSD-3, MPL-2.0 disclosures

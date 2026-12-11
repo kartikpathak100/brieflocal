@@ -8,6 +8,7 @@ from pathlib import Path
 from brieflocal.eval_harness import format_eval_markdown, score_brief_output
 from brieflocal.model_registry import ModelRegistry
 from brieflocal.pipeline import GroundingReport
+from brieflocal.publish_hf import build_hf_model_card, publish_adapter_to_hf
 from brieflocal.trainer import (
     BUILTIN_GOLD_SCENARIOS,
     build_chat_examples,
@@ -128,3 +129,28 @@ def test_registry_includes_brieflocal_tuned_model_and_colab_notebook_valid(tmp_p
     src_blob = "\n".join("".join(c.get("source", [])) for c in nb["cells"])
     assert "SFTTrainer" in src_blob
     assert "LoraConfig" in src_blob
+
+
+def test_build_hf_model_card_and_publish_validation(tmp_path: Path) -> None:
+    metrics = {
+        "gpu": "NVIDIA A100-SXM4-40GB",
+        "base_model": "Qwen/Qwen2.5-7B-Instruct",
+        "v1_train_metrics": {"train_loss": 2.2756},
+        "v1_eval_metrics": {"eval_loss": 2.0230, "eval_mean_token_accuracy": 0.5950},
+        "v2_train_metrics": {"train_loss": 1.8485},
+        "v2_eval_metrics": {"eval_loss": 1.7924, "eval_mean_token_accuracy": 0.6329},
+    }
+    card = build_hf_model_card("kartikpathak100/brieflocal-qwen2.5-7b-lora", metrics=metrics)
+    assert "license: apache-2.0" in card
+    assert "base_model: Qwen/Qwen2.5-7B-Instruct" in card
+    assert "63.29%" in card
+    assert "1.7924" in card
+
+    empty_dir = tmp_path / "empty_adapter"
+    empty_dir.mkdir()
+    try:
+        publish_adapter_to_hf(empty_dir, "kartikpathak100/brieflocal-qwen2.5-7b-lora")
+        raised = False
+    except FileNotFoundError:
+        raised = True
+    assert raised is True
