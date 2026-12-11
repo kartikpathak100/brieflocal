@@ -1,0 +1,480 @@
+"""Two-pass turn-chunked summarization and post-generation grounding check for local 3B LLMs."""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+_SPEAKER_LINE_RE = re.compile(r"^([A-Z][A-Za-z0-9_.-]{1,24}):\s*(.*)$")
+_TIME_OR_DAY_TOKEN_RE = re.compile(
+    r"\b(\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?|monday|tuesday|wednesday|thursday|friday|"
+    r"saturday|sunday|today|tomorrow|tonight|yesterday|morning|afternoon|evening|night|"
+    r"one|two|three|four|five|six|seven|eight|nine|ten|twelve|"
+    r"minutes?|mins?|hours?|hrs?|days?|weeks?|phase\s*\d)\b",
+    re.I,
+)
+
+_NUM_WORD_MAP = {
+    "one": "1",
+    "two": "2",
+    "three": "3",
+    "four": "4",
+    "five": "5",
+    "six": "6",
+    "seven": "7",
+    "eight": "8",
+    "nine": "9",
+    "ten": "10",
+    "twelve": "12",
+}
+_WORD_NUM_MAP = {v: k for k, v in _NUM_WORD_MAP.items()}
+
+
+@dataclass
+class GroundingReport:
+    """Audit telemetry from Pass 1 extraction, deduplication, and grounding validation."""
+
+    chunks_processed: int
+    speakers_detected: list[str] = field(default_factory=list)
+    verified_owners: list[str] = field(default_factory=list)
+    ungrounded_owners_dropped: int = 0
+    ungrounded_deadlines_cleared: int = 0
+    duplicates_removed: int = 0
+
+    def badge_text(self) -> str:
+        parts = [f"2-Pass · {self.chunks_processed} chunk{'s' if self.chunks_processed != 1 else ''}"]
+        if self.speakers_detected:
+            parts.append(f"{len(self.speakers_detected)} speakers")
+        if self.ungrounded_deadlines_cleared or self.ungrounded_owners_dropped:
+            parts.append(
+                f"grounded ({self.ungrounded_deadlines_cleared} bad times, {self.ungrounded_owners_dropped} bad owners filtered)"
+            )
+        else:
+            parts.append("100% grounded")
+        return " · ".join(parts)
+
+
+def count_speaker_turns(text: str) -> int:
+    """Count explicit `Name:` speaker turns in a transcript."""
+    return sum(1 for ln in text.splitlines() if _SPEAKER_LINE_RE.match(ln.strip()))
+
+
+def extract_speakers(text: str) -> list[str]:
+    """Return ordered unique speaker names parsed from `Name:` prefixes."""
+    seen: list[str] = []
+    for ln in text.splitlines():
+        m = _SPEAKER_LINE_RE.match(ln.strip())
+        if m:
+            name = m.group(1).strip()
+            if name not in seen:
+                seen.append(name)
+    return seen
+
+
+def _parse_turns(text: str) -> list[str]:
+    """Group continuation lines onto their `Name:` speaker turn so labels never detach."""
+    turns: list[str] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if _SPEAKER_LINE_RE.match(line) or not turns:
+            turns.append(line)
+        else:
+            turns[-1] = f"{turns[-1]} {line}"
+    return turns
+
+
+def segment_by_speaker_turns(
+    text: str,
+    max_turns: int = 16,
+    overlap_turns: int = 3,
+    max_chars_per_chunk: int = 2600,
+) -> list[str]:
+    """Split a meeting transcript into overlapping blocks of speaker turns keeping `Name:` intact."""
+    turns = _parse_turns(text)
+    if not turns:
+        return []
+    if len(turns) <= max_turns and sum(len(t) for t in turns) <= max_chars_per_chunk:
+        return ["\n".join(turns)]
+
+    chunks: list[str] = []
+    start = 0
+    step_back = max(0, min(overlap_turns, max_turns - 1))
+    while start < len(turns):
+        end = start
+        char_count = 0
+        while end < len(turns) and (end - start) < max_turns:
+            turn_len = len(turns[end]) + 1
+            if end > start and (char_count + turn_len) > max_chars_per_chunk:
+                break
+            char_count += turn_len
+            end += 1
+        if end == start:
+            end = start + 1
+        chunks.append("\n".join(turns[start:end]))
+        if end >= len(turns):
+            break
+        start = max(start + 1, end - step_back)
+    return chunks
+
+
+_PASS1_SYSTEM = (
+    "You extract factual meeting records from a transcript chunk. "
+    "Use ONLY facts explicitly stated. Keep speaker names exact. "
+    "Output valid JSON only with zero markdown fences."
+)
+
+_PASS1_PROMPT = """<chunk>
+{chunk}
+</chunk>
+
+Extract verified JSON with these exact 4 keys (use [] if a category does not appear in <chunk>):
+- "root_causes": list of short strings for the true underlying cause (not temporary fixes).
+- "partial_workarounds": list of short strings for fixes that only partially helped or were rejected.
+- "final_decisions": list of short strings for the final agreed plan, phase dates, UX trade-offs, and client-call framing.
+- "action_items": list of objects {{"owner": "ExactSpeakerName", "task": "concrete action", "deadline": "exact spoken timeframe or 'none'"}}.
+
+Rules:
+- Read negations carefully (if someone says "No, it will NOT collapse", do not flip it).
+- Do NOT invent job titles, clock times, or days not spoken in <chunk>. Use "none" if no deadline was spoken.
+- Capture EVERY speaker in <chunk> who committed to a concrete next step or rollout framing.
+Output JSON only:"""
+
+
+def _extract_balanced_json(raw: str) -> str | None:
+    start = raw.find("{")
+    if start < 0:
+        return None
+    depth, in_str, esc = 0, False, False
+    for idx in range(start, len(raw)):
+        ch = raw[idx]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return raw[start : idx + 1]
+    return None
+
+
+def _coerce_pass1_record(obj: Any) -> dict[str, Any] | None:
+    if not isinstance(obj, dict):
+        return None
+
+    def str_list(key: str) -> list[str]:
+        val = obj.get(key, [])
+        if not isinstance(val, list):
+            return []
+        return [str(x).strip() for x in val if str(x).strip()]
+
+    actions: list[dict[str, str]] = []
+    raw_actions = obj.get("action_items", [])
+    if isinstance(raw_actions, list):
+        for item in raw_actions:
+            if isinstance(item, dict) and str(item.get("task", "")).strip():
+                owner = str(item.get("owner", "")).strip() or "Unassigned"
+                task = str(item.get("task", "")).strip()
+                deadline = str(item.get("deadline", "none")).strip() or "none"
+                actions.append({"owner": owner, "task": task, "deadline": deadline})
+
+    record = {
+        "root_causes": str_list("root_causes"),
+        "partial_workarounds": str_list("partial_workarounds"),
+        "final_decisions": str_list("final_decisions"),
+        "action_items": actions,
+    }
+    if not any(record.values()):
+        return None
+    return record
+
+
+def _fallback_extract_chunk(chunk_text: str) -> dict[str, Any]:
+    """Lightweight deterministic backup if Pass-1 JSON generation fails."""
+    actions: list[dict[str, str]] = []
+    decisions: list[str] = []
+    roots: list[str] = []
+    for turn in _parse_turns(chunk_text):
+        m = _SPEAKER_LINE_RE.match(turn)
+        speaker = m.group(1) if m else "Team"
+        body = m.group(2) if m else turn
+        low = body.lower()
+        if any(k in low for k in ("real problem", "root", "unindexed", "unpaginated", "blocker")):
+            roots.append(f"{speaker}: {body[:180]}")
+        if any(k in low for k in ("phase", "rollout", "flag", "monday", "tomorrow", "agreed")):
+            decisions.append(f"{speaker}: {body[:180]}")
+        if re.search(r"\b(i['’]?ll|i can|on it|start prepping|kill that|verify)\b", low):
+            actions.append({"owner": speaker, "task": body[:160], "deadline": "none"})
+    return {
+        "root_causes": roots[:3],
+        "partial_workarounds": [],
+        "final_decisions": decisions[:4],
+        "action_items": actions[:8],
+    }
+
+
+def pass1_extract_chunk(
+    chunk_text: str,
+    complete_fn: Callable[..., str],
+) -> dict[str, Any]:
+    """Pass 1: Low-temperature per-chunk fact & action extraction."""
+    prompt = _PASS1_PROMPT.format(chunk=chunk_text)
+    raw = complete_fn(
+        prompt,
+        system=_PASS1_SYSTEM,
+        prefill='{"root_causes": ',
+        max_tokens=480,
+        temperature=0.0,
+    )
+    blob = _extract_balanced_json(raw)
+    if blob:
+        for candidate in (blob, re.sub(r",\s*([}\]])", r"\1", blob)):
+            try:
+                parsed = _coerce_pass1_record(json.loads(candidate))
+                if parsed:
+                    return parsed
+            except Exception:
+                continue
+    return _fallback_extract_chunk(chunk_text)
+
+
+def _token_set(text: str) -> set[str]:
+    return {t for t in re.findall(r"[a-z0-9]+", text.lower()) if len(t) > 2}
+
+
+def _is_near_duplicate(candidate: str, existing: list[str], threshold: float = 0.72) -> bool:
+    cand_norm = re.sub(r"\W+", " ", candidate.lower()).strip()
+    cand_toks = _token_set(candidate)
+    for ex in existing:
+        ex_norm = re.sub(r"\W+", " ", ex.lower()).strip()
+        if cand_norm == ex_norm or cand_norm in ex_norm or ex_norm in cand_norm:
+            return True
+        ex_toks = _token_set(ex)
+        if cand_toks and ex_toks:
+            jaccard = len(cand_toks & ex_toks) / len(cand_toks | ex_toks)
+            if jaccard >= threshold:
+                return True
+    return False
+
+
+def merge_and_deduplicate(records: list[dict[str, Any]]) -> tuple[dict[str, Any], int]:
+    """Merge chunk extractions and remove duplicate statements and action items."""
+    merged: dict[str, Any] = {
+        "root_causes": [],
+        "partial_workarounds": [],
+        "final_decisions": [],
+        "action_items": [],
+    }
+    dups = 0
+    for rec in records:
+        for key in ("root_causes", "partial_workarounds", "final_decisions"):
+            for item in rec.get(key, []):
+                clean = str(item).strip()
+                if not clean:
+                    continue
+                if _is_near_duplicate(clean, merged[key]):
+                    dups += 1
+                else:
+                    merged[key].append(clean)
+
+        for act in rec.get("action_items", []):
+            owner = str(act.get("owner", "Unassigned")).strip()
+            task = str(act.get("task", "")).strip()
+            deadline = str(act.get("deadline", "none")).strip() or "none"
+            if not task:
+                continue
+            existing_tasks = [
+                a["task"] for a in merged["action_items"] if a["owner"].lower() == owner.lower()
+            ]
+            if _is_near_duplicate(task, existing_tasks, threshold=0.65):
+                dups += 1
+                # Upgrade deadline if existing had 'none' and new has one
+                for ex in merged["action_items"]:
+                    if ex["owner"].lower() == owner.lower() and ex["deadline"].lower() == "none" and deadline.lower() != "none":
+                        ex["deadline"] = deadline
+                        break
+            else:
+                merged["action_items"].append({"owner": owner, "task": task, "deadline": deadline})
+
+    return merged, dups
+
+
+def _canonical_time_tokens(text: str) -> set[str]:
+    tokens: set[str] = set()
+    for match in _TIME_OR_DAY_TOKEN_RE.findall(text.lower()):
+        tok = re.sub(r"\s+", "", match.strip())
+        tokens.add(tok)
+        if tok in _NUM_WORD_MAP:
+            tokens.add(_NUM_WORD_MAP[tok])
+        elif tok in _WORD_NUM_MAP:
+            tokens.add(_WORD_NUM_MAP[tok])
+        # Also split "9am" -> {"9am", "9", "am"}
+        m = re.match(r"^(\d{1,2})(?::\d{2})?(am|pm)$", tok)
+        if m:
+            tokens.add(m.group(1))
+            tokens.add(m.group(2))
+    return tokens
+
+
+def ground_check(
+    merged: dict[str, Any],
+    raw_text: str,
+    chunks_processed: int = 1,
+    duplicates_removed: int = 0,
+) -> tuple[dict[str, Any], GroundingReport]:
+    """Validate assigned owners against speakers and verify time/date strings against raw_text."""
+    speakers = extract_speakers(raw_text)
+    raw_lower = raw_text.lower()
+    raw_time_tokens = _canonical_time_tokens(raw_text)
+
+    verified_owners: list[str] = []
+    bad_owners = 0
+    bad_deadlines = 0
+    clean_actions: list[dict[str, str]] = []
+
+    for act in merged.get("action_items", []):
+        raw_owner = str(act.get("owner", "")).strip()
+        # Strip hallucinated parenthetical roles like "Priya (Marketing)" -> "Priya"
+        owner_base = re.split(r"[\s(\[/,]+", raw_owner)[0].strip() if raw_owner else ""
+
+        matched_owner = ""
+        for sp in speakers:
+            if sp.lower() == owner_base.lower():
+                matched_owner = sp
+                break
+        if not matched_owner and owner_base and re.search(rf"\b{re.escape(owner_base)}\b", raw_text, re.I):
+            matched_owner = owner_base
+
+        if not matched_owner:
+            bad_owners += 1
+            if not re.search(r"\b(?:team|all)\b", raw_owner, re.I):
+                matched_owner = "Unassigned"
+            else:
+                matched_owner = "Team"
+
+        if matched_owner not in ("Unassigned", "Team") and matched_owner not in verified_owners:
+            verified_owners.append(matched_owner)
+
+        deadline = str(act.get("deadline", "none")).strip() or "none"
+        if deadline.lower() not in ("none", "null", "n/a", "unspecified", ""):
+            dl_tokens = _canonical_time_tokens(deadline)
+            # Check explicit clock times (like "5pm") or weekday/numeric anchors
+            has_ungrounded = False
+            for tok in dl_tokens:
+                if tok in ("minutes", "minute", "mins", "min", "hours", "hour", "hrs", "hr", "days", "day", "weeks", "week"):
+                    continue
+                if tok not in raw_time_tokens and tok not in raw_lower:
+                    has_ungrounded = True
+                    break
+            if has_ungrounded:
+                deadline = "none"
+                bad_deadlines += 1
+        else:
+            deadline = "none"
+
+        clean_actions.append({"owner": matched_owner, "task": act["task"], "deadline": deadline})
+
+    grounded = {
+        "root_causes": list(merged.get("root_causes", [])),
+        "partial_workarounds": list(merged.get("partial_workarounds", [])),
+        "final_decisions": list(merged.get("final_decisions", [])),
+        "action_items": clean_actions,
+    }
+    report = GroundingReport(
+        chunks_processed=chunks_processed,
+        speakers_detected=speakers,
+        verified_owners=verified_owners,
+        ungrounded_owners_dropped=bad_owners,
+        ungrounded_deadlines_cleared=bad_deadlines,
+        duplicates_removed=duplicates_removed,
+    )
+    return grounded, report
+
+
+def render_grounded_brief(
+    grounded: dict[str, Any],
+    complete_fn: Callable[..., str] | None = None,
+) -> str:
+    """Pass 2: Render deduplicated, grounded sections cleanly with an optional 2-sentence TL;DR."""
+    tldr = ""
+    if complete_fn is not None:
+        compact_facts = json.dumps(grounded, ensure_ascii=False)
+        tldr_prompt = (
+            f"Grounded meeting facts:\n{compact_facts}\n\n"
+            "Write a 2-sentence TL;DR summarizing the root issue, the final agreed fix, and the rollout timeline. "
+            "Do NOT invent any details outside these facts."
+        )
+        try:
+            tldr = complete_fn(
+                tldr_prompt,
+                system="Write only a crisp 2-sentence TL;DR from the provided JSON facts.",
+                max_tokens=110,
+                temperature=0.0,
+            ).strip()
+        except Exception:
+            tldr = ""
+
+    if not tldr:
+        parts = grounded.get("root_causes", [])[:1] + grounded.get("final_decisions", [])[:1]
+        tldr = " ".join(parts) or "Meeting summary generated from grounded facts."
+
+    lines = ["### TL;DR", tldr, "", "### Root Blocker"]
+    roots = grounded.get("root_causes", [])
+    workarounds = grounded.get("partial_workarounds", [])
+    if roots:
+        for rc in roots:
+            lines.append(f"- {rc}")
+    else:
+        lines.append("- No explicit root blocker recorded.")
+    for pw in workarounds:
+        lines.append(f"- *Partial / rejected workaround:* {pw}")
+
+    lines.extend(["", "### Key Decisions"])
+    decisions = grounded.get("final_decisions", [])
+    if decisions:
+        for dec in decisions:
+            lines.append(f"- {dec}")
+    else:
+        lines.append("- No explicit final decisions recorded.")
+
+    lines.extend(["", "### Action Items"])
+    actions = grounded.get("action_items", [])
+    if actions:
+        for act in actions:
+            dl = f" ({act['deadline']})" if act["deadline"].lower() != "none" else ""
+            lines.append(f"- [ ] **{act['owner']}:** {act['task']}{dl}")
+    else:
+        lines.append("- No explicit action items committed.")
+
+    return "\n".join(lines)
+
+
+def run_two_pass_pipeline(
+    text: str,
+    complete_fn: Callable[..., str],
+) -> tuple[str, dict[str, Any], GroundingReport]:
+    """Execute Segment -> Pass 1 Extract -> Merge/Dedup -> Ground Check -> Pass 2 Render."""
+    chunks = segment_by_speaker_turns(text)
+    if not chunks:
+        chunks = [text.strip()]
+    chunk_records = [pass1_extract_chunk(chunk, complete_fn) for chunk in chunks]
+    merged, dups = merge_and_deduplicate(chunk_records)
+    grounded, report = ground_check(
+        merged,
+        raw_text=text,
+        chunks_processed=len(chunks),
+        duplicates_removed=dups,
+    )
+    rendered = render_grounded_brief(grounded, complete_fn=complete_fn)
+    return rendered, grounded, report

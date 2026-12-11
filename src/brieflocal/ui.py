@@ -1346,6 +1346,8 @@ class BriefLocalApp:
                 telemetry_text += f" · {r.peak_memory_mb:.0f} MB RAM"
 
             extra_notes: list[ft.Control] = []
+            if r.grounding_summary:
+                extra_notes.append(pill_badge(r.grounding_summary, Palette.SURFACE_ALT, Palette.EMERALD))
             if r.backend == "fallback":
                 extra_notes.append(
                     pill_badge("Rule-based preview (MLX weights unavailable)", Palette.SURFACE_ALT, Palette.AMBER)

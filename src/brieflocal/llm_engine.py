@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from brieflocal.model_registry import ModelRegistry, resolve_model_id
+from brieflocal.pipeline import count_speaker_turns, run_two_pass_pipeline
 
 # Enforce strict offline runtime behavior for Hugging Face / Transformers tokenizers
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
@@ -184,6 +185,7 @@ class InferenceResult:
     tokens_per_sec: float
     peak_memory_mb: float
     truncated_input: bool = False
+    grounding_summary: str = ""
 
 
 def load_benchmark_report(benchmarks_dir: Path | None = None) -> dict[str, Any] | None:
@@ -309,6 +311,32 @@ class LocalLLMEngine:
         self._loaded_variant = canonical
         return model, tokenizer
 
+    def _complete_unlocked(
+        self,
+        model: Any,
+        tokenizer: Any,
+        user_prompt: str,
+        system: str = "You are a precise assistant. Use only the provided context.",
+        max_tokens: int = 300,
+        temperature: float = 0.0,
+        prefill: str = "",
+    ) -> str:
+        from mlx_lm import generate
+        from mlx_lm.sample_utils import make_logits_processors, make_sampler
+
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": user_prompt}]
+        prompt = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True) + prefill
+        out = generate(
+            model,
+            tokenizer,
+            prompt=prompt,
+            max_tokens=int(max_tokens),
+            sampler=make_sampler(temp=max(0.0, float(temperature))),
+            logits_processors=make_logits_processors(repetition_penalty=1.05, repetition_context_size=48),
+            verbose=False,
+        )
+        return prefill + out
+
     def complete(
         self,
         user_prompt: str,
@@ -319,20 +347,17 @@ class LocalLLMEngine:
         prefill: str = "",
     ) -> str:
         """Raw local completion (used for Q&A and JSON extraction). `prefill` seeds the answer."""
-        messages = [{"role": "system", "content": system}, {"role": "user", "content": user_prompt}]
         with _MLX_LOCK:
             model, tokenizer = self._ensure_loaded_locked(variant)
-            from mlx_lm import generate
-            from mlx_lm.sample_utils import make_logits_processors, make_sampler
-
-            prompt = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True) + prefill
-            out = generate(
-                model, tokenizer, prompt=prompt, max_tokens=int(max_tokens),
-                sampler=make_sampler(temp=max(0.0, float(temperature))),
-                logits_processors=make_logits_processors(repetition_penalty=1.1, repetition_context_size=64),
-                verbose=False,
+            return self._complete_unlocked(
+                model,
+                tokenizer,
+                user_prompt,
+                system=system,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                prefill=prefill,
             )
-        return prefill + out
 
     def run(
         self,
@@ -362,52 +387,75 @@ class LocalLLMEngine:
                 peak_memory_mb=0.0,
             )
 
-        bounded_text, was_truncated = _bound_input_text(clean_text, limit=max_input_chars)
+        use_two_pass = (
+            mode_id in ("executive_recap", "meeting_minutes")
+            and count_speaker_turns(clean_text) >= 3
+        )
+        bounded_text, was_truncated = (
+            (clean_text, False) if use_two_pass else _bound_input_text(clean_text, limit=max_input_chars)
+        )
         messages = self.build_prompt_messages(bounded_text, mode_id)
 
         try:
+            grounding_summary = ""
             with _MLX_LOCK:
                 model, tokenizer = self._ensure_loaded_locked(variant)
                 import mlx.core as mx
                 from mlx_lm import generate
                 from mlx_lm.sample_utils import make_logits_processors, make_sampler
 
-                prompt = (
-                    tokenizer.apply_chat_template(
-                        messages,
-                        tokenize=False,
-                        add_generation_prompt=True,
-                    )
-                    if hasattr(tokenizer, "apply_chat_template")
-                    else messages[1]["content"]
-                )
-                sampler = make_sampler(temp=max(0.0, float(temperature)))
-                logits_processors = make_logits_processors(
-                    repetition_penalty=1.05,
-                    repetition_context_size=48,
-                )
-
                 mx.reset_peak_memory()
                 t0 = time.perf_counter()
-                output = generate(
-                    model,
-                    tokenizer,
-                    prompt=prompt,
-                    max_tokens=int(max_tokens),
-                    sampler=sampler,
-                    logits_processors=logits_processors,
-                    verbose=False,
-                )
+
+                if use_two_pass:
+                    output_text, _grounded, report = run_two_pass_pipeline(
+                        clean_text,
+                        complete_fn=lambda p, system="", max_tokens=450, temperature=0.0, prefill="": self._complete_unlocked(
+                            model,
+                            tokenizer,
+                            p,
+                            system=system or "You extract factual meeting records.",
+                            max_tokens=max_tokens,
+                            temperature=temperature,
+                            prefill=prefill,
+                        ),
+                    )
+                    grounding_summary = report.badge_text()
+                else:
+                    prompt = (
+                        tokenizer.apply_chat_template(
+                            messages,
+                            tokenize=False,
+                            add_generation_prompt=True,
+                        )
+                        if hasattr(tokenizer, "apply_chat_template")
+                        else messages[1]["content"]
+                    )
+                    sampler = make_sampler(temp=max(0.0, float(temperature)))
+                    logits_processors = make_logits_processors(
+                        repetition_penalty=1.05,
+                        repetition_context_size=48,
+                    )
+                    output_text = generate(
+                        model,
+                        tokenizer,
+                        prompt=prompt,
+                        max_tokens=int(max_tokens),
+                        sampler=sampler,
+                        logits_processors=logits_processors,
+                        verbose=False,
+                    ).strip()
+
                 elapsed = max(0.001, time.perf_counter() - t0)
-                out_tokens = len(tokenizer.encode(output))
+                out_tokens = len(tokenizer.encode(output_text))
                 tps = round(out_tokens / elapsed, 2)
                 peak_mb = round(mx.get_peak_memory() / (1024 * 1024), 2)
-                if was_truncated or out_tokens > 256:
+                if was_truncated or out_tokens > 256 or use_two_pass:
                     mx.clear_cache()
 
             return InferenceResult(
                 mode_id=mode_id,
-                output_text=output.strip(),
+                output_text=output_text,
                 model_label=display_name,
                 quant_bits=bits,
                 backend="mlx-local",
@@ -416,6 +464,7 @@ class LocalLLMEngine:
                 tokens_per_sec=tps,
                 peak_memory_mb=peak_mb,
                 truncated_input=was_truncated,
+                grounding_summary=grounding_summary,
             )
         except Exception as exc:
             if not allow_fallback:
