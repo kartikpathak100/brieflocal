@@ -10,7 +10,7 @@ Native CoreAudio Voice Capture · INT8 Faster-Whisper (`19.0×` RT) · 4-bit/8-b
   <img src="https://img.shields.io/badge/License-Apache--2.0-6366F1?style=for-the-badge" alt="Apache-2.0 License" />
   <img src="https://img.shields.io/badge/Apple_Silicon-MLX_4--bit%20%2F%208--bit-34D399?style=for-the-badge&logo=apple&logoColor=white" alt="Apple Silicon MLX" />
   <img src="https://img.shields.io/badge/Whisper_STT-INT8_CTranslate2-38D5F2?style=for-the-badge" alt="INT8 Whisper" />
-  <img src="https://img.shields.io/badge/Tests-74_Passed-81C995?style=for-the-badge" alt="74 Tests Passed" />
+  <img src="https://img.shields.io/badge/Tests-78_Passed-81C995?style=for-the-badge" alt="78 Tests Passed" />
   <img src="https://img.shields.io/badge/MCP-Ready-9B72CB?style=for-the-badge" alt="MCP Server" />
 </p>
 
@@ -50,6 +50,7 @@ Most meeting AI tools force an ugly trade-off: **upload confidential calls to cl
 
 ## Highlights
 
+- **2-Pass Grounded Summarizer (`src/brieflocal/pipeline.py`)** — Segments multi-speaker transcripts by overlapping speaker turns preserving `Name:` labels, runs Pass-1 low-temperature (`0.0`) JSON fact/action extraction per chunk, deduplicates across chunks, renders the Pass-2 grounded brief, and verifies assigned owners and explicit deadlines/times against raw transcript speakers and text.
 - **Native macOS CoreAudio Voice Studio** — Zero-Homebrew Swift `AVAudioRecorder` capture (`mic_recorder.swift`) with live `MM:SS` timer, real-time dB meter, `.m4a`/`.mp3`/`.wav` import via macOS `afconvert`, and 1-click spoken demo synthesis (`say`).
 - **Dual-Quantized Edge Inference** — Runs **INT8 Whisper** on CPU (`19.0×` real-time) alongside **4-bit / 8-bit Apple MLX LLMs** on Metal GPU (`138–167 tok/s`) inside `< 850 MB` combined RAM.
 - **6 ASR-Hardened Meeting Workflows** — `Minutes`, `Risk Radar`, `Exec Recap`, `Action Items`, `Follow-Up Email`, and `Tone Polisher` tuned for noisy speech transcripts.
@@ -64,10 +65,10 @@ Most meeting AI tools force an ugly trade-off: **upload confidential calls to cl
 ```mermaid
 flowchart LR
     A["Mac Mic / Audio File<br/>(Swift CoreAudio · 16 kHz WAV)"] --> B["INT8 Whisper STT<br/>(faster-whisper + Silero VAD · 19× RT)"]
-    B --> C["4-bit / 8-bit Local LLM<br/>(Apple MLX Metal · 138–167 tok/s)"]
-    C --> D["Structured Extraction<br/>(Summary · Decisions · Actions · Risks)"]
-    D --> E["SQLite FTS5 Memory<br/>(Cross-Meeting Offline RAG)"]
-    D --> F["Obsidian .md Vault &<br/>Local MCP Server (stdio)"]
+    B --> C["Turn Chunking<br/>(16 turns · 3 overlap · Name: labels)"]
+    C --> D["Pass 1 JSON Extract<br/>(4-bit MLX · temp 0.0)"]
+    D --> E["Dedup & Grounding<br/>(Owner & Deadline Regex Check)"]
+    E --> F["Pass 2 Brief & Exports<br/>(SQLite FTS5 · Obsidian .md · MCP)"]
 ```
 
 ---
@@ -99,7 +100,7 @@ BriefLocal inspects your RAM, CPU core count, and battery/AC state on startup (`
 | Device Tier | Auto-Selected LLM | Whisper STT | Context Cap |
 | :--- | :--- | :--- | :---: |
 | **8 GB / Battery `<30%`** | `Qwen 2.5 0.5B (4-bit)` · `276 MB` | `tiny.en` (`INT8`) | `5,000` chars |
-| **16 GB (M1 / M2 / M3)** | `Qwen 2.5 1.5B (4-bit)` or `0.5B (8-bit)` | `base.en` (`INT8`) | `12,000` chars |
+| **16 GB (M1 / M2 / M3)** | `Qwen 2.5 3B (4-bit)` (or `Qwen 2.5 7B (4-bit)` in Model Hub) | `base.en` (`INT8`) | `12,000` chars |
 | **24+ GB Workstation** | `Qwen 2.5 3B (4-bit)` or `Gemma 2 2B (4-bit)` | `small.en` (`INT8`) | `16,000` chars |
 
 Quantize any custom Hugging Face repo into a local MLX model from the UI (**Add Custom Model**) or CLI:
@@ -123,7 +124,7 @@ uv run python src/brieflocal/quantize.py
 # 2. Cache INT8 Whisper tiny.en weights locally (one-time)
 uv run python -c "from pathlib import Path; from brieflocal.stt_engine import download_model; download_model('tiny.en', Path('models'))"
 
-# 3. Run the 74-test verification suite
+# 3. Run the 78-test verification suite
 uv run pytest -v
 
 # 4. Launch BriefLocal Studio (native window or loopback browser)
@@ -165,6 +166,7 @@ brieflocal/
 │       ├── stt_engine.py            # Offline INT8 faster-whisper + Silero VAD
 │       ├── model_registry.py        # Built-in & custom HF model catalog + RAM fit
 │       ├── quantize.py              # MLX 4-bit/8-bit quantizer & benchmark suite
+│       ├── pipeline.py              # 2-pass turn-chunked summarizer & grounding check
 │       ├── llm_engine.py            # Thread-safe MLX inference & 6 meeting workflows
 │       ├── hardware.py              # Per-device RAM/CPU/battery auto-tuner
 │       ├── structured.py            # JSON schema extraction + deterministic fallback
@@ -174,7 +176,7 @@ brieflocal/
 │       ├── storage.py               # Local SQLite prefs & brief store (0600 perms)
 │       └── ui.py                    # Gemini-inspired 3-tier responsive Flet UI
 ├── benchmarks/                      # Real M2 quantization JSON + Markdown reports
-├── tests/                           # 74 automated tests (unit, edge-case, MLX, STT)
+├── tests/                           # 78 automated tests (unit, edge-case, MLX, STT)
 ├── STRATEGY.md                      # Competitive analysis & roadmap
 ├── PRIVACY.md & TERMS.md            # Local privacy guarantees & AI disclaimers
 └── THIRD_PARTY_NOTICES.md           # Apache-2.0, MIT, BSD-3, MPL-2.0 disclosures
