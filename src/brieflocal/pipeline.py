@@ -111,7 +111,7 @@ def segment_by_speaker_turns(
     text: str,
     max_turns: int = 16,
     overlap_turns: int = 3,
-    max_chars_per_chunk: int = 2600,
+    max_chars_per_chunk: int = 4800,
 ) -> list[str]:
     """Split a meeting transcript into overlapping blocks of speaker turns keeping `Name:` intact."""
     turns = _parse_turns(text)
@@ -328,7 +328,7 @@ def pass1_extract_chunk(
         prompt,
         system=_PASS1_SYSTEM,
         prefill='{"root_causes": ',
-        max_tokens=480,
+        max_tokens=1024,
         temperature=0.0,
     )
     blob = _extract_balanced_json(raw)
@@ -592,7 +592,7 @@ def render_grounded_brief(
             raw_tldr = complete_fn(
                 tldr_prompt,
                 system="Write only two plain prose sentences for a TL;DR. Never include headings or bullet lists.",
-                max_tokens=110,
+                max_tokens=256,
                 temperature=0.0,
             ).strip()
             tldr = _sanitize_tldr(raw_tldr)

@@ -21,7 +21,7 @@ os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
 _MLX_LOCK = threading.Lock()
-MAX_INPUT_CHARS = 8000
+MAX_INPUT_CHARS = 24000
 
 
 @dataclass(frozen=True)
@@ -317,7 +317,7 @@ class LocalLLMEngine:
         tokenizer: Any,
         user_prompt: str,
         system: str = "You are a precise assistant. Use only the provided context.",
-        max_tokens: int = 300,
+        max_tokens: int = 1024,
         temperature: float = 0.0,
         prefill: str = "",
     ) -> str:
@@ -342,7 +342,7 @@ class LocalLLMEngine:
         user_prompt: str,
         system: str = "You are a precise assistant. Use only the provided context.",
         variant: str = "4bit",
-        max_tokens: int = 300,
+        max_tokens: int = 1024,
         temperature: float = 0.0,
         prefill: str = "",
     ) -> str:
@@ -364,7 +364,7 @@ class LocalLLMEngine:
         text: str,
         mode_id: str = "executive_recap",
         variant: str = "4bit",
-        max_tokens: int = 220,
+        max_tokens: int = 1536,
         temperature: float = 0.25,
         allow_fallback: bool = True,
         max_input_chars: int = MAX_INPUT_CHARS,
@@ -410,7 +410,7 @@ class LocalLLMEngine:
                 if use_two_pass:
                     output_text, _grounded, report = run_two_pass_pipeline(
                         clean_text,
-                        complete_fn=lambda p, system="", max_tokens=450, temperature=0.0, prefill="": self._complete_unlocked(
+                        complete_fn=lambda p, system="", max_tokens=1024, temperature=0.0, prefill="": self._complete_unlocked(
                             model,
                             tokenizer,
                             p,

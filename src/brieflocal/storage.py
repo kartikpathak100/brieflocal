@@ -39,7 +39,7 @@ class ModelPrefs:
     """User preferences for local quantized model execution."""
 
     variant: str = "4bit"
-    max_tokens: int = 600
+    max_tokens: int = 1536
     temperature: float = 0.0
 
 
@@ -147,9 +147,9 @@ class BriefLocalStore:
         variant = raw_variant if reg.is_known_id(raw_variant) else "4bit"
 
         try:
-            max_tokens = max(64, min(1024, int(kv.get("max_tokens", "600"))))
+            max_tokens = max(64, min(4096, int(kv.get("max_tokens", "1536"))))
         except ValueError:
-            max_tokens = 600
+            max_tokens = 1536
 
         try:
             parsed_temp = float(kv.get("temperature", "0.0"))
@@ -164,7 +164,7 @@ class BriefLocalStore:
     ) -> None:
         reg = registry or ModelRegistry()
         clean_variant = variant if reg.is_known_id(variant) else "4bit"
-        clean_tokens = max(64, min(1024, int(max_tokens)))
+        clean_tokens = max(64, min(4096, int(max_tokens)))
         raw_temp = float(temperature)
         clean_temp = 0.25 if math.isnan(raw_temp) else max(0.0, min(1.0, raw_temp))
 

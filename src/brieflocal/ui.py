@@ -647,7 +647,7 @@ class BriefLocalApp:
 
         def work() -> Answer:
             def gen(prompt: str) -> str:
-                return self.engine.complete(prompt, variant=self._variant(), max_tokens=260)
+                return self.engine.complete(prompt, variant=self._variant(), max_tokens=1024)
 
             try:
                 return self.memory.ask(q, gen)
@@ -1915,7 +1915,7 @@ class BriefLocalApp:
                     ),
                     ft.Row([ft.Text("Auto-tune models for this device", expand=True), self._flag_switch("autotune", True)]),
                     self.max_tokens_label,
-                    ft.Slider(min=128, max=1024, divisions=14, value=max(128, min(1024, prefs.max_tokens)), on_change=self._update_max_tokens),
+                    ft.Slider(min=256, max=4096, divisions=15, value=max(256, min(4096, prefs.max_tokens)), on_change=self._update_max_tokens),
                     self.temperature_label,
                     ft.Slider(min=0.0, max=1.0, divisions=20, value=prefs.temperature, on_change=self._update_temperature),
                 ],

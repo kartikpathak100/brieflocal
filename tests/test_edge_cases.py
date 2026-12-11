@@ -400,10 +400,10 @@ def test_storage_concurrent_multithreaded_access(tmp_path: Path) -> None:
         ("4bit", 63, 0.0, "4bit", 64, 0.0),
         # Exact boundaries
         ("4bit", 64, 0.0, "4bit", 64, 0.0),
-        ("8bit", 1024, 1.0, "8bit", 1024, 1.0),
+        ("8bit", 4096, 1.0, "8bit", 4096, 1.0),
         # Upper-bound clamping
-        ("8bit", 1025, 1.001, "8bit", 1024, 1.0),
-        ("8bit", 999_999, 42.5, "8bit", 1024, 1.0),
+        ("8bit", 4097, 1.001, "8bit", 4096, 1.0),
+        ("8bit", 999_999, 42.5, "8bit", 4096, 1.0),
         ("4bit", 220, float("inf"), "4bit", 220, 1.0),
         ("4bit", 220, float("-inf"), "4bit", 220, 0.0),
         # Invalid variant names normalize strictly to "4bit"
@@ -439,7 +439,7 @@ def test_get_model_prefs_recovers_from_corrupted_sqlite_settings(tmp_path: Path)
 
     prefs = store.get_model_prefs()
     assert prefs.variant == "4bit"
-    assert prefs.max_tokens == 600
+    assert prefs.max_tokens == 1536
     assert prefs.temperature == pytest.approx(0.0)
 
 

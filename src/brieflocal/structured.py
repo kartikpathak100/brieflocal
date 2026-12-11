@@ -111,7 +111,7 @@ def extract_structured(text: str, complete: Callable[..., str] | None) -> tuple[
         prompt = PROMPT.format(notes=notes)
         for attempt, label in enumerate(("llm", "llm-retry")):
             try:
-                raw = complete(prompt, prefill='{"summary": "', max_tokens=420, temperature=0.0 if attempt == 0 else 0.3)
+                raw = complete(prompt, prefill='{"summary": "', max_tokens=1024, temperature=0.0 if attempt == 0 else 0.3)
                 parsed = parse_json_output(raw)
                 if parsed:
                     # Backfill empty lists from heuristics so the small model's omissions don't lose actions.
