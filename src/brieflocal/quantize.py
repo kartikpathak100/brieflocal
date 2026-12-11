@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import gc
 import json
+import os
 import shutil
 import sys
 import time
@@ -83,15 +84,35 @@ def quantize_model(
         return output_dir
 
     output_dir.parent.mkdir(parents=True, exist_ok=True)
-    convert(
-        hf_path=hf_model,
-        mlx_path=str(output_dir),
-        quantize=True,
-        q_group_size=group_size,
-        q_bits=bits,
-        q_mode="affine",
-    )
+    prev_hf = os.environ.pop("HF_HUB_OFFLINE", None)
+    prev_tr = os.environ.pop("TRANSFORMERS_OFFLINE", None)
+    try:
+        convert(
+            hf_path=hf_model,
+            mlx_path=str(output_dir),
+            quantize=True,
+            q_group_size=group_size,
+            q_bits=bits,
+            q_mode="affine",
+        )
+    finally:
+        if prev_hf is not None:
+            os.environ["HF_HUB_OFFLINE"] = prev_hf
+        if prev_tr is not None:
+            os.environ["TRANSFORMERS_OFFLINE"] = prev_tr
     return output_dir
+
+
+def install_and_quantize_spec(spec: Any, models_dir: Path, group_size: int = 64) -> Path:
+    """Download & quantize any ModelSpec from Hugging Face into models/<spec.id>."""
+    target = Path(models_dir) / spec.id
+    return quantize_model(
+        hf_model=spec.hf_repo,
+        output_dir=target,
+        bits=int(spec.bits),
+        group_size=group_size,
+        force=False,
+    )
 
 
 def _build_chat_prompt(tokenizer: Any, user_content: str) -> str:
@@ -270,10 +291,19 @@ def run_quantization_suite(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Quantize and benchmark a light LLM via Apple MLX.")
     parser.add_argument("--model", default=DEFAULT_HF_MODEL, help="Hugging Face model repo ID")
+    parser.add_argument("--name", default="", help="Optional single-model output folder under models/")
+    parser.add_argument("--bits", type=int, default=4, choices=[4, 8], help="Quantization bits when --name is set")
     parser.add_argument("--group-size", type=int, default=64, help="Quantization group size")
     parser.add_argument("--force", action="store_true", help="Re-quantize even if local weights exist")
     parser.add_argument("--skip-fp16", action="store_true", help="Skip baseline BF16/FP16 benchmark")
     args = parser.parse_args()
+
+    if args.name:
+        root = Path(__file__).resolve().parents[2]
+        out_dir = root / "models" / args.name
+        quantize_model(args.model, out_dir, bits=args.bits, group_size=args.group_size, force=args.force)
+        print(f"Quantized {args.model} ({args.bits}-bit) -> {out_dir}")
+        return
 
     run_quantization_suite(
         hf_model=args.model,

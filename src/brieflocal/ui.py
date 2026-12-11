@@ -17,8 +17,9 @@ from brieflocal.llm_engine import (
     load_benchmark_report,
 )
 from brieflocal.memory import Answer, MeetingMemory
-from brieflocal.quantize import BENCHMARK_PROMPT_TEXT
-from brieflocal.stt_engine import STT_MODELS, LocalSTTEngine, TranscriptionResult
+from brieflocal.model_registry import ModelSpec, fits_hardware, resolve_model_id
+from brieflocal.quantize import BENCHMARK_PROMPT_TEXT, install_and_quantize_spec
+from brieflocal.stt_engine import STT_MODELS, LocalSTTEngine, TranscriptionResult, download_model as download_stt_model
 from brieflocal.storage import (
     AI_VERIFICATION_DISCLAIMER,
     BriefLocalStore,
@@ -79,6 +80,18 @@ class Palette:
 
 def is_compact_width(width: float | int | None) -> bool:
     return width is not None and float(width) < 720.0
+
+
+def device_layout_mode(width: float | int | None) -> str:
+    """Classify viewport into 'mobile' (<640), 'tablet' (640-1023), or 'desktop' (>=1024)."""
+    if width is None:
+        return "desktop"
+    w = float(width)
+    if w < 640.0:
+        return "mobile"
+    if w < 1024.0:
+        return "tablet"
+    return "desktop"
 
 
 def field_border() -> dict[Any, Any]:
@@ -192,14 +205,16 @@ class BriefLocalApp:
 
         self.hw = hardware.detect_hardware()
         self.plan = hardware.tune(self.hw, self.engine.available_variants(), self.stt.available_local_models())
+        self.stt.cpu_threads = self.plan.cpu_threads
 
         self.active_tab = 0
-        self.sidebar_expanded = True
+        self.sidebar_expanded = device_layout_mode(getattr(page, "width", None)) == "desktop"
         self.selected_mode = "meeting_minutes"
         self.is_running = False
         self.is_benchmarking = False
         self.is_transcribing = False
         self.is_asking = False
+        self.installing_model_id: str | None = None
         self.status_text = "Ready · 100% on-device"
         self.last_result: InferenceResult | None = None
         self.last_stt: TranscriptionResult | None = None
@@ -209,6 +224,7 @@ class BriefLocalApp:
         self.last_answer: Answer | None = None
         self.show_raw = False
         self.current_title = "Untitled meeting"
+        self._last_layout_mode: str | None = None
         self._last_compact: bool | None = None
 
         self._init_controls()
@@ -332,7 +348,18 @@ class BriefLocalApp:
         self.current_title = e.control.value or "Untitled meeting"
 
     def _on_page_resized(self, _e: Any) -> None:
-        if self._last_compact is None or is_compact_width(self.page.width) != self._last_compact:
+        mode = device_layout_mode(self.page.width)
+        compact = is_compact_width(self.page.width)
+        if (
+            self._last_layout_mode is None
+            or self._last_compact is None
+            or mode != self._last_layout_mode
+            or compact != self._last_compact
+        ):
+            if mode == "tablet":
+                self.sidebar_expanded = False
+            elif mode == "desktop":
+                self.sidebar_expanded = True
             self._render_shell()
 
     def _on_nav_change(self, index: int) -> None:
@@ -554,6 +581,7 @@ class BriefLocalApp:
                 prefs.max_tokens,
                 prefs.temperature,
                 True,
+                self.plan.max_input_chars,
             )
             self.store.increment_run_count()
             self._set_status("Ready · Saved runs feed Ask Memory")
@@ -748,14 +776,98 @@ class BriefLocalApp:
     def _update_variant(self, variant: str) -> None:
         if self.is_running or self.is_benchmarking:
             return
-        p = self.store.get_model_prefs()
-        self.store.set_model_prefs(variant, p.max_tokens, p.temperature)
+        p = self.store.get_model_prefs(self.engine.registry)
+        self.store.set_model_prefs(variant, p.max_tokens, p.temperature, self.engine.registry)
         self.store.set_flag("autotune", False)
         self._render_shell()
 
     def _set_autotune_enabled(self) -> None:
         self.store.set_flag("autotune", True)
         self._render_shell()
+
+    async def _install_llm_spec(self, spec: ModelSpec) -> None:
+        if self.installing_model_id:
+            return
+        self.installing_model_id = spec.id
+        self._toast(f"Downloading & quantizing {spec.name} ({spec.est_disk_mb} MB)...", Palette.SURFACE_ALT)
+        self._render_shell()
+        try:
+            await asyncio.to_thread(install_and_quantize_spec, spec, self.engine.models_dir)
+            self.plan = hardware.tune(self.hw, self.engine.available_variants(), self.stt.available_local_models())
+            self._update_variant(spec.id)
+            self._toast(f"{spec.name} ready locally!", Palette.SURFACE_ALT)
+        except Exception as exc:
+            self._toast(f"Model install failed: {exc}", Palette.ROSE)
+        finally:
+            self.installing_model_id = None
+            self._render_shell()
+
+    async def _install_stt_model(self, model_id: str) -> None:
+        if self.installing_model_id:
+            return
+        self.installing_model_id = f"stt:{model_id}"
+        self._toast(f"Downloading Whisper {model_id} locally...", Palette.SURFACE_ALT)
+        self._render_shell()
+        try:
+            await asyncio.to_thread(download_stt_model, model_id, self.stt.models_dir)
+            self.store.set_text("stt_model", model_id)
+            self.store.set_flag("autotune", False)
+            self._toast(f"Whisper {model_id} cached offline.", Palette.SURFACE_ALT)
+        except Exception as exc:
+            self._toast(f"Whisper download failed: {exc}", Palette.ROSE)
+        finally:
+            self.installing_model_id = None
+            self._render_shell()
+
+    def _open_add_model_dialog(self, _e: Any = None) -> None:
+        id_f = self._tf(label="Model ID slug", hint_text="e.g. smollm2-1.7b-4bit")
+        name_f = self._tf(label="Display Name", hint_text="e.g. SmolLM2 1.7B (4-bit)")
+        repo_f = self._tf(label="Hugging Face Repo", hint_text="e.g. HuggingFaceTB/SmolLM2-1.7B-Instruct")
+        ram_f = self._tf(label="Min RAM (GB)", value="8")
+        bits_dd = ft.Dropdown(
+            label="Quantization",
+            value="4",
+            bgcolor=Palette.SURFACE_ALT,
+            options=[
+                ft.dropdown.Option(key="4", text="4-bit (fast & compact)"),
+                ft.dropdown.Option(key="8", text="8-bit (higher precision)"),
+            ],
+        )
+
+        def save_custom(_ev: Any) -> None:
+            try:
+                spec = self.engine.registry.add_custom_model(
+                    model_id=id_f.value or "",
+                    name=name_f.value or "",
+                    hf_repo=repo_f.value or "",
+                    bits=int(bits_dd.value or "4"),
+                    min_ram_gb=float(ram_f.value or "8"),
+                )
+            except Exception as exc:
+                self._toast(str(exc), Palette.ROSE)
+                return
+            self.page.pop_dialog()
+            self._toast(f"Added {spec.name}. Click Download & Quantize to install.", Palette.SURFACE_ALT)
+            self._render_shell()
+
+        dlg = ft.AlertDialog(
+            modal=True,
+            bgcolor=Palette.SIDEBAR,
+            title=ft.Text("Add Custom Hugging Face Model", size=16, weight=ft.FontWeight.W_600),
+            content=ft.Column([id_f, name_f, repo_f, ft.Row([bits_dd, ram_f], spacing=8)], tight=True, width=420, spacing=10),
+            actions=[
+                ft.TextButton(content="Cancel", on_click=lambda _: self.page.pop_dialog()),
+                ft.FilledButton(content="Add Model", bgcolor=Palette.PRIMARY, color=Palette.PRIMARY_DARK, on_click=save_custom),
+            ],
+        )
+        self.page.show_dialog(dlg)
+
+    def _remove_custom_model(self, model_id: str) -> None:
+        self.engine.registry.remove_custom_model(model_id)
+        if resolve_model_id(self._variant()) == model_id:
+            self._set_autotune_enabled()
+        else:
+            self._render_shell()
 
     def _update_stt_model(self, e: Any) -> None:
         self.store.set_text("stt_model", e.control.value or "tiny.en")
@@ -810,47 +922,60 @@ class BriefLocalApp:
             self._render_shell()
 
     # ---- Gemini Chrome: Top Bar & Sidebar ------------------------------
-    def _build_top_bar(self, compact: bool) -> ft.Container:
+    def _build_top_bar(self, layout_mode: str) -> ft.Container:
+        compact = layout_mode == "mobile"
         variant = self._variant()
         auto = self.store.get_flag("autotune", True)
-        model_label = f"Qwen 2.5 · {variant.upper()}" + (" (Auto)" if auto else "")
+        spec = self.engine.registry.get(variant)
+        short_name = spec.name if spec else variant.upper()
+        model_label = f"{short_name}" + (" · Auto" if auto else "")
+
+        installed_ids = self.engine.available_model_ids()
+        menu_items: list[ft.PopupMenuItem] = [
+            ft.PopupMenuItem(
+                content=ft.Text(f"Auto-Tune ({self.plan.reason})"),
+                icon=ft.Icons.AUTO_FIX_HIGH,
+                on_click=lambda _: self._set_autotune_enabled(),
+            )
+        ]
+        for mid in installed_ids:
+            mspec = self.engine.registry.get(mid)
+            if mspec:
+                menu_items.append(
+                    ft.PopupMenuItem(
+                        content=ft.Text(f"{mspec.name} · {mspec.est_disk_mb} MB"),
+                        icon=ft.Icons.MEMORY,
+                        on_click=lambda _e, target=mid: self._update_variant(target),
+                    )
+                )
+        menu_items.append(
+            ft.PopupMenuItem(
+                content=ft.Text("Manage / Add Models..."),
+                icon=ft.Icons.ADD_CIRCLE_OUTLINE,
+                on_click=lambda _: self._on_nav_change(4),
+            )
+        )
 
         model_menu = ft.PopupMenuButton(
             bgcolor=Palette.SIDEBAR,
             content=ft.Container(
-                padding=ft.Padding.symmetric(horizontal=12, vertical=6),
+                padding=ft.Padding.symmetric(horizontal=10, vertical=6),
                 border_radius=ft.BorderRadius.all(10),
                 bgcolor=Palette.SURFACE_ALT,
                 content=ft.Row(
                     [
-                        ft.Text(model_label, size=13, weight=ft.FontWeight.W_500, color=Palette.MUTED),
+                        ft.Text(model_label, size=12 if compact else 13, weight=ft.FontWeight.W_500, color=Palette.MUTED),
                         ft.Icon(ft.Icons.KEYBOARD_ARROW_DOWN, size=16, color=Palette.SUBTLE),
                     ],
                     spacing=4,
                     tight=True,
                 ),
             ),
-            items=[
-                ft.PopupMenuItem(
-                    content=ft.Text("Auto-Tune (Recommended)"),
-                    icon=ft.Icons.AUTO_FIX_HIGH,
-                    on_click=lambda _: self._set_autotune_enabled(),
-                ),
-                ft.PopupMenuItem(
-                    content=ft.Text("4-bit MLX (Fastest · 276 MB)"),
-                    icon=ft.Icons.BOLT,
-                    on_click=lambda _: self._update_variant("4bit"),
-                ),
-                ft.PopupMenuItem(
-                    content=ft.Text("8-bit MLX (Higher Precision · 512 MB)"),
-                    icon=ft.Icons.HIGH_QUALITY,
-                    on_click=lambda _: self._update_variant("8bit"),
-                ),
-            ],
+            items=menu_items,
         )
 
         left_items: list[ft.Control] = []
-        if compact:
+        if is_compact_width(self.page.width):
             left_items.append(
                 ft.IconButton(
                     icon=ft.Icons.ADD_COMMENT_OUTLINED,
@@ -861,33 +986,36 @@ class BriefLocalApp:
             )
         left_items.extend(
             [
-                ft.Text("BriefLocal", size=19, weight=ft.FontWeight.W_500, color=Palette.TEXT),
+                ft.Text("BriefLocal", size=17 if compact else 19, weight=ft.FontWeight.W_500, color=Palette.TEXT),
                 model_menu,
             ]
         )
 
-        has_llm = variant in self.engine.available_variants()
-        right_pills = ft.Row(
-            [
+        has_llm = bool(installed_ids)
+        pill_list: list[ft.Control] = [
+            pill_badge(
+                "On-Device" if has_llm else "Fallback",
+                Palette.SURFACE_ALT,
+                Palette.EMERALD if has_llm else Palette.AMBER,
+            )
+        ]
+        if not compact:
+            pill_list.append(
                 pill_badge(
-                    "100% On-Device" if has_llm else "Fallback Mode",
+                    f"{self.hw.ram_gb:g} GB {self.hw.chip.replace('Apple ', '')}",
                     Palette.SURFACE_ALT,
-                    Palette.EMERALD if has_llm else Palette.AMBER,
-                ),
-                pill_badge(f"{self.hw.ram_gb:g} GB {self.hw.chip.replace('Apple ', '')}", Palette.SURFACE_ALT, Palette.SUBTLE),
-            ],
-            spacing=6,
-            tight=True,
-        )
+                    Palette.SUBTLE,
+                )
+            )
 
         return ft.Container(
             height=56,
-            padding=ft.Padding.symmetric(horizontal=18),
+            padding=ft.Padding.symmetric(horizontal=12 if compact else 18),
             bgcolor=Palette.BG,
             content=ft.Row(
                 [
-                    ft.Row(left_items, spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
-                    right_pills,
+                    ft.Row(left_items, spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
+                    ft.Row(pill_list, spacing=6, tight=True),
                 ],
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -1036,9 +1164,11 @@ class BriefLocalApp:
 
     # ---- Studio View (Gemini Conversational Canvas + Floating Pill) ----
     def _build_hero_state(self) -> ft.Control:
+        is_mobile = device_layout_mode(self.page.width) == "mobile"
+
         def starter_card(title: str, sub: str, icon: Any, tone: str, handler: Any) -> ft.Container:
             return styled_card(
-                col={"xs": 12, "sm": 6, "md": 3},
+                col={"xs": 12, "sm": 6, "md": 6, "lg": 3},
                 padding=16,
                 bgcolor=Palette.CARD,
                 border_color=Palette.BORDER,
@@ -1064,7 +1194,7 @@ class BriefLocalApp:
                         ),
                     ],
                     spacing=6,
-                    height=112,
+                    height=104 if is_mobile else 112,
                 ),
             )
 
@@ -1104,23 +1234,28 @@ class BriefLocalApp:
         )
 
         return ft.Container(
-            padding=ft.Padding.only(top=36, bottom=20),
+            padding=ft.Padding.only(top=16 if is_mobile else 36, bottom=20),
             content=ft.Column(
                 [
                     ft.Row(
                         [
-                            sparkle_avatar(38),
-                            ft.Text("Hello, Kartik", size=34, weight=ft.FontWeight.W_600, color=Palette.TEXT),
+                            sparkle_avatar(32 if is_mobile else 38),
+                            ft.Text(
+                                "Hello, Kartik",
+                                size=24 if is_mobile else 34,
+                                weight=ft.FontWeight.W_600,
+                                color=Palette.TEXT,
+                            ),
                         ],
-                        spacing=14,
+                        spacing=12,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
                     ft.Text(
                         "Record a meeting or drop notes — transcribed & distilled 100% on-device.",
-                        size=18,
+                        size=14 if is_mobile else 18,
                         color=Palette.SUBTLE,
                     ),
-                    ft.Container(height=16),
+                    ft.Container(height=12),
                     cards,
                 ],
                 spacing=10,
@@ -1143,8 +1278,8 @@ class BriefLocalApp:
                 ft.Row(
                     [
                         ft.Container(
-                            width=640,
-                            padding=ft.Padding.all(16),
+                            width=340 if device_layout_mode(self.page.width) == "mobile" else 640,
+                            padding=ft.Padding.all(14),
                             bgcolor=Palette.SURFACE_ALT,
                             border_radius=ft.BorderRadius.all(20),
                             content=ft.Column(
@@ -1746,62 +1881,37 @@ class BriefLocalApp:
         )
 
     def _settings_view(self) -> ft.Control:
-        prefs = self.store.get_model_prefs()
+        prefs = self.store.get_model_prefs(self.engine.registry)
         auto = self.store.get_flag("autotune", True)
+        active_canon = resolve_model_id(self._variant())
         self.max_tokens_label.value = f"Max output tokens: {prefs.max_tokens}"
         self.temperature_label.value = f"Temperature: {prefs.temperature:.2f}"
 
         hw_card = styled_card(
             ft.Column(
                 [
-                    section_title("Hardware Auto-Tuner", "Automatically picks models that fit your RAM and power state"),
+                    section_title("Per-Device Hardware Auto-Tuner", "Balances RAM, CPU cores, and battery life"),
                     ft.Row(
                         [
                             pill_badge(self.hw.chip, Palette.SURFACE_ALT, Palette.TEXT),
-                            pill_badge(f"{self.hw.ram_gb:g} GB RAM", Palette.SURFACE_ALT, Palette.CYAN),
+                            pill_badge(f"{self.hw.ram_gb:g} GB RAM · {self.hw.cpu_cores} cores", Palette.SURFACE_ALT, Palette.CYAN),
                             pill_badge(
                                 "AC power" if self.hw.on_ac_power else f"Battery {self.hw.battery_pct}%",
                                 Palette.SURFACE_ALT,
                                 Palette.EMERALD if self.hw.on_ac_power else Palette.AMBER,
                             ),
+                            pill_badge(f"Layout: {device_layout_mode(self.page.width)}", Palette.SURFACE_ALT, Palette.MUTED),
                         ],
                         wrap=True,
                         spacing=6,
                     ),
                     ft.Text(
-                        f"Active Plan: LLM {self.plan.llm_variant}, Whisper {self.plan.stt_model} ({self.plan.reason}).",
+                        f"Active Plan: LLM {self.plan.llm_variant}, Whisper {self.plan.stt_model}, "
+                        f"Context Cap {self.plan.max_input_chars} chars ({self.plan.reason}).",
                         size=12,
                         color=Palette.MUTED,
                     ),
-                    ft.Row([ft.Text("Auto-tune models", expand=True), self._flag_switch("autotune", True)]),
-                    ft.Row(
-                        [
-                            ft.FilledButton(
-                                content="LLM 4-bit (fast)",
-                                bgcolor=Palette.PRIMARY if (not auto and prefs.variant == "4bit") else Palette.SURFACE_ALT,
-                                color=Palette.PRIMARY_DARK if (not auto and prefs.variant == "4bit") else Palette.TEXT,
-                                on_click=lambda _: self._update_variant("4bit"),
-                            ),
-                            ft.FilledButton(
-                                content="LLM 8-bit (precise)",
-                                bgcolor=Palette.PRIMARY if (not auto and prefs.variant == "8bit") else Palette.SURFACE_ALT,
-                                color=Palette.PRIMARY_DARK if (not auto and prefs.variant == "8bit") else Palette.TEXT,
-                                on_click=lambda _: self._update_variant("8bit"),
-                            ),
-                            ft.Dropdown(
-                                value=self._stt_model(),
-                                width=160,
-                                bgcolor=Palette.SURFACE_ALT,
-                                options=[
-                                    ft.dropdown.Option(key=k, text=k)
-                                    for k in self.stt.available_local_models() or ["tiny.en"]
-                                ],
-                                on_select=self._update_stt_model,
-                            ),
-                        ],
-                        wrap=True,
-                        spacing=10,
-                    ),
+                    ft.Row([ft.Text("Auto-tune models for this device", expand=True), self._flag_switch("autotune", True)]),
                     self.max_tokens_label,
                     ft.Slider(min=64, max=512, divisions=14, value=prefs.max_tokens, on_change=self._update_max_tokens),
                     self.temperature_label,
@@ -1810,6 +1920,131 @@ class BriefLocalApp:
                 spacing=10,
             )
         )
+
+        # --- Extensible Multi-Model Hub ---
+        model_rows: list[ft.Control] = [
+            ft.Row(
+                [
+                    section_title("Local LLM Model Hub", "Run built-in models or quantize any Hugging Face repo"),
+                    ft.FilledButton(
+                        content="Add Custom Model",
+                        icon=ft.Icons.ADD,
+                        bgcolor=Palette.PRIMARY,
+                        color=Palette.PRIMARY_DARK,
+                        on_click=self._open_add_model_dialog,
+                    ),
+                ],
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                wrap=True,
+            )
+        ]
+
+        for spec in self.engine.registry.list_models():
+            installed = self.engine.registry.is_installed(spec.id, self.engine.models_dir)
+            selected = active_canon == spec.id
+            fit = fits_hardware(spec, self.hw.ram_gb)
+            fit_label, fit_color = {
+                "optimal": (f"Optimal ({spec.min_ram_gb:g}+ GB)", Palette.EMERALD),
+                "tight": (f"Tight ({spec.min_ram_gb:g} GB min)", Palette.AMBER),
+                "too_large": (f"Needs {spec.min_ram_gb:g}+ GB", Palette.ROSE),
+            }[fit]
+            installing_this = self.installing_model_id == spec.id
+
+            action_btns: list[ft.Control] = []
+            if installed:
+                action_btns.append(
+                    ft.FilledButton(
+                        content="Active" if selected else "Use",
+                        bgcolor=Palette.ACTIVE_PILL if selected else Palette.SURFACE_ALT,
+                        color=Palette.ACTIVE_TEXT if selected else Palette.TEXT,
+                        on_click=lambda _e, target=spec.id: self._update_variant(target),
+                    )
+                )
+            else:
+                action_btns.append(
+                    ft.OutlinedButton(
+                        content="Quantizing..." if installing_this else "Download & Quantize",
+                        icon=ft.Icons.DOWNLOAD,
+                        disabled=bool(self.installing_model_id),
+                        on_click=lambda _e, sp=spec: self._install_llm_spec(sp),
+                    )
+                )
+            if spec.custom:
+                action_btns.append(
+                    ft.IconButton(
+                        icon=ft.Icons.DELETE_OUTLINE,
+                        icon_color=Palette.ROSE,
+                        tooltip="Remove custom model",
+                        on_click=lambda _e, target=spec.id: self._remove_custom_model(target),
+                    )
+                )
+
+            model_rows.append(
+                ft.Container(
+                    padding=ft.Padding.all(12),
+                    bgcolor=Palette.SURFACE_ALT,
+                    border_radius=ft.BorderRadius.all(14),
+                    border=ft.Border.all(1, Palette.PRIMARY if selected else Palette.BORDER),
+                    content=ft.Row(
+                        [
+                            ft.Column(
+                                [
+                                    ft.Row(
+                                        [
+                                            ft.Text(spec.name, size=13, weight=ft.FontWeight.W_600, color=Palette.TEXT),
+                                            pill_badge(fit_label, Palette.CARD, fit_color),
+                                            pill_badge(f"~{spec.est_disk_mb} MB", Palette.CARD, Palette.SUBTLE),
+                                        ],
+                                        wrap=True,
+                                        spacing=6,
+                                    ),
+                                    ft.Text(f"{spec.hf_repo} · {spec.description}", size=11, color=Palette.MUTED),
+                                ],
+                                spacing=4,
+                                expand=True,
+                            ),
+                            ft.Row(action_btns, spacing=4, tight=True),
+                        ],
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                )
+            )
+
+        stt_installed = set(self.stt.available_local_models())
+        stt_rows: list[ft.Control] = [
+            section_title("Local Whisper STT Models (INT8)", "Offline speech-to-text models")
+        ]
+        for stt_id, meta in STT_MODELS.items():
+            is_ready = stt_id in stt_installed
+            is_active = self._stt_model() == stt_id
+            stt_rows.append(
+                ft.Row(
+                    [
+                        ft.Text(meta["label"], size=12, color=Palette.TEXT, expand=True),
+                        ft.FilledButton(
+                            content="Active" if is_active else "Use",
+                            bgcolor=Palette.ACTIVE_PILL if is_active else Palette.SURFACE_ALT,
+                            color=Palette.ACTIVE_TEXT if is_active else Palette.TEXT,
+                            on_click=lambda _e, sid=stt_id: (
+                                self.store.set_text("stt_model", sid),
+                                self.store.set_flag("autotune", False),
+                                self._render_shell(),
+                            ),
+                        )
+                        if is_ready
+                        else ft.OutlinedButton(
+                            content="Downloading..." if self.installing_model_id == f"stt:{stt_id}" else "Download",
+                            icon=ft.Icons.DOWNLOAD,
+                            disabled=bool(self.installing_model_id),
+                            on_click=lambda _e, sid=stt_id: self._install_stt_model(sid),
+                        ),
+                    ],
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                )
+            )
+
+        hub_card = styled_card(ft.Column(model_rows + [ft.Divider(color=Palette.BORDER)] + stt_rows, spacing=10))
 
         priv = styled_card(
             ft.Column(
@@ -1868,7 +2103,7 @@ class BriefLocalApp:
             content=ft.Container(
                 width=880,
                 expand=True,
-                content=ft.Column([hw_card, priv, mcp, lic], spacing=14, scroll=ft.ScrollMode.AUTO, expand=True),
+                content=ft.Column([hw_card, hub_card, priv, mcp, lic], spacing=14, scroll=ft.ScrollMode.AUTO, expand=True),
             ),
         )
 
@@ -1882,12 +2117,14 @@ class BriefLocalApp:
         ][self.active_tab]()
 
     def _render_shell(self) -> None:
+        layout_mode = device_layout_mode(self.page.width)
         compact = is_compact_width(self.page.width)
+        self._last_layout_mode = layout_mode
         self._last_compact = compact
-        top_bar = self._build_top_bar(compact)
+        top_bar = self._build_top_bar(layout_mode)
         body = ft.Container(
             content=self._active_view(),
-            padding=ft.Padding.symmetric(horizontal=16 if compact else 28, vertical=10),
+            padding=ft.Padding.symmetric(horizontal=12 if layout_mode == "mobile" else 28, vertical=10),
             expand=True,
         )
 

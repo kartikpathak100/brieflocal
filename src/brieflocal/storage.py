@@ -11,6 +11,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from brieflocal.llm_engine import InferenceResult
+from brieflocal.model_registry import ModelRegistry
 
 
 AI_VERIFICATION_DISCLAIMER = (
@@ -134,16 +135,16 @@ class BriefLocalStore:
     def set_text(self, key: str, value: str) -> None:
         self._set_setting(key, value)
 
-    def get_model_prefs(self) -> ModelPrefs:
+    def get_model_prefs(self, registry: ModelRegistry | None = None) -> ModelPrefs:
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT key, value FROM settings WHERE key IN ('model_variant', 'max_tokens', 'temperature')"
             ).fetchall()
         kv = {str(r["key"]): str(r["value"]) for r in rows}
 
-        variant = kv.get("model_variant", "4bit")
-        if variant not in ("4bit", "8bit"):
-            variant = "4bit"
+        reg = registry or ModelRegistry()
+        raw_variant = kv.get("model_variant", "4bit")
+        variant = raw_variant if reg.is_known_id(raw_variant) else "4bit"
 
         try:
             max_tokens = max(64, min(512, int(kv.get("max_tokens", "220"))))
@@ -158,8 +159,11 @@ class BriefLocalStore:
 
         return ModelPrefs(variant=variant, max_tokens=max_tokens, temperature=temp)
 
-    def set_model_prefs(self, variant: str, max_tokens: int, temperature: float) -> None:
-        clean_variant = "8bit" if variant == "8bit" else "4bit"
+    def set_model_prefs(
+        self, variant: str, max_tokens: int, temperature: float, registry: ModelRegistry | None = None
+    ) -> None:
+        reg = registry or ModelRegistry()
+        clean_variant = variant if reg.is_known_id(variant) else "4bit"
         clean_tokens = max(64, min(512, int(max_tokens)))
         raw_temp = float(temperature)
         clean_temp = 0.25 if math.isnan(raw_temp) else max(0.0, min(1.0, raw_temp))

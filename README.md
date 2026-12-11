@@ -45,8 +45,9 @@ Measured directly on a MacBook Air M2 (16GB Unified Memory, `mlx==0.32.5`, `mlx-
 2. **6 Unlocked Distillation Workflows:** `Minutes`, `Risk Radar`, `Exec Recap`, `Action Items`, `Follow-Up Email`, and `Tone Polisher` — all calibrated for noisy ASR speech transcripts.
 3. **Cross-Meeting Memory (Offline RAG):** Indexes every saved transcript and brief in SQLite FTS5 (`~/.brieflocal/memory.db`) so you can ask *"What did Acme promise last month?"* and get cited answers offline.
 4. **Schema-Enforced Extraction + Obsidian Vault Export:** Extracts `summary`, `decisions`, `action_items`, `risks`, and `quotes`, and writes clean YAML-frontmatter `.md` files straight to `~/BriefLocal Vault`.
-5. **Hardware Auto-Tuner:** Detects RAM, Apple Silicon chip, and battery/AC power state (`sysctl` + `pmset`) to select `8-bit`/`base.en` vs. `4-bit`/`tiny.en` automatically.
-6. **Read-Only Local MCP Server (`src/brieflocal/mcp_server.py`):** Exposes `search_meetings`, `list_action_items`, `get_meeting`, and `list_meetings` over JSON-RPC stdio:
+5. **Per-Device Hardware Auto-Tuner & Extensible Model Hub:** Profiles RAM (`8 GB` / `16 GB` / `24+ GB`), CPU cores, and battery/AC state (`sysctl` + `pmset` / `/proc/meminfo`) to auto-pick optimal models, plus a **Local Model Hub** (`src/brieflocal/model_registry.py`) to download/quantize `Qwen2.5-0.5B/1.5B/3B`, `Llama-3.2-1B`, `Gemma-2-2B`, or any custom Hugging Face repo—alongside a 3-tier responsive Gemini UI across **Mobile (`<640px`)**, **Tablet (`640–1023px`)**, and **Desktop (`>=1024px`)**.
+6. **Competitive Strategy & Go-To-Market:** See [STRATEGY.md](STRATEGY.md) for how BriefLocal competes against Otter.ai, Granola, MacWhisper, Meetily, and OpenWhispr.
+7. **Read-Only Local MCP Server (`src/brieflocal/mcp_server.py`):** Exposes `search_meetings`, `list_action_items`, `get_meeting`, and `list_meetings` over JSON-RPC stdio:
 
 ```json
 {

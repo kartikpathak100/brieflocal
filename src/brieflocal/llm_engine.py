@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from brieflocal.model_registry import ModelRegistry, resolve_model_id
+
 # Enforce strict offline runtime behavior for Hugging Face / Transformers tokenizers
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
@@ -214,38 +216,46 @@ def _deterministic_fallback(text: str, mode_id: str) -> str:
 
 
 def _bound_input_text(text: str, limit: int = MAX_INPUT_CHARS) -> tuple[str, bool]:
-    """Bound oversized transcripts (head + tail) to protect 0.5B context & 16GB unified RAM."""
+    """Bound oversized transcripts (head + tail) to protect small-model context & unified RAM."""
     if len(text) <= limit:
         return text, False
     head = int(limit * 0.65)
     tail = limit - head
-    bounded = f"{text[:head].rstrip()}\n...[middle truncated for 0.5B local context window]...\n{text[-tail:].lstrip()}"
+    bounded = f"{text[:head].rstrip()}\n...[middle truncated for local context window]...\n{text[-tail:].lstrip()}"
     return bounded, True
 
 
 class LocalLLMEngine:
-    """Thread-safe manager for locally quantized 4-bit / 8-bit MLX Qwen2.5-0.5B inference."""
+    """Thread-safe manager for extensible locally quantized MLX models."""
 
-    def __init__(self, models_dir: Path | None = None) -> None:
+    def __init__(self, models_dir: Path | None = None, registry: ModelRegistry | None = None) -> None:
         root = Path(__file__).resolve().parents[2]
         self.models_dir = Path(models_dir) if models_dir else root / "models"
+        self.registry = registry or ModelRegistry()
         self._loaded_variant: str | None = None
         self._model: Any = None
         self._tokenizer: Any = None
 
     def model_path_for(self, variant: str) -> Path:
-        """Return local directory for '4bit' or '8bit' quantized weights."""
-        if variant == "8bit":
-            return self.models_dir / "qwen2.5-0.5b-8bit"
-        return self.models_dir / "qwen2.5-0.5b-4bit"
+        """Return local directory for a registered model ID or legacy alias ('4bit'/'8bit')."""
+        return self.registry.model_dir(variant, self.models_dir)
+
+    def available_model_ids(self) -> list[str]:
+        """List canonical IDs of all locally installed MLX models."""
+        return [m.id for m in self.registry.list_models() if self.registry.is_installed(m.id, self.models_dir)]
 
     def available_variants(self) -> list[str]:
-        """List locally quantized variants ready on disk."""
-        ready: list[str] = []
-        for variant in ("4bit", "8bit"):
-            if (self.model_path_for(variant) / "config.json").exists():
-                ready.append(variant)
-        return ready
+        """List locally installed variants (keeps legacy '4bit'/'8bit' aliases first when present)."""
+        installed = self.available_model_ids()
+        out: list[str] = []
+        if "qwen2.5-0.5b-4bit" in installed:
+            out.append("4bit")
+        if "qwen2.5-0.5b-8bit" in installed:
+            out.append("8bit")
+        for mid in installed:
+            if mid not in ("qwen2.5-0.5b-4bit", "qwen2.5-0.5b-8bit"):
+                out.append(mid)
+        return out
 
     @staticmethod
     def build_prompt_messages(text: str, mode_id: str) -> list[dict[str, str]]:
@@ -258,11 +268,12 @@ class LocalLLMEngine:
         ]
 
     def _ensure_loaded_locked(self, variant: str) -> tuple[Any, Any]:
-        model_dir = self.model_path_for(variant)
+        canonical = resolve_model_id(variant)
+        model_dir = self.model_path_for(canonical)
         if not (model_dir / "config.json").exists():
             raise FileNotFoundError(f"Quantized model not found at {model_dir}")
 
-        if self._loaded_variant == variant and self._model is not None and self._tokenizer is not None:
+        if self._loaded_variant == canonical and self._model is not None and self._tokenizer is not None:
             return self._model, self._tokenizer
 
         self._model = None
@@ -280,7 +291,7 @@ class LocalLLMEngine:
         )
         self._model = model
         self._tokenizer = tokenizer
-        self._loaded_variant = variant
+        self._loaded_variant = canonical
         return model, tokenizer
 
     def complete(
@@ -316,15 +327,18 @@ class LocalLLMEngine:
         max_tokens: int = 220,
         temperature: float = 0.25,
         allow_fallback: bool = True,
+        max_input_chars: int = MAX_INPUT_CHARS,
     ) -> InferenceResult:
         """Run thread-safe on-device quantized LLM distillation with Metal telemetry."""
         clean_text = text.strip()
-        bits = 8 if variant == "8bit" else 4
+        spec = self.registry.get(variant)
+        bits = spec.bits if spec else (8 if "8bit" in variant else 4)
+        display_name = spec.name if spec else f"Qwen2.5-0.5B ({bits}-bit MLX)"
         if not clean_text:
             return InferenceResult(
                 mode_id=mode_id,
                 output_text="Paste meeting notes or load a sample first.",
-                model_label=f"Qwen2.5-0.5B ({bits}-bit MLX)",
+                model_label=display_name,
                 quant_bits=bits,
                 backend="fallback",
                 latency_sec=0.0,
@@ -333,7 +347,7 @@ class LocalLLMEngine:
                 peak_memory_mb=0.0,
             )
 
-        bounded_text, was_truncated = _bound_input_text(clean_text)
+        bounded_text, was_truncated = _bound_input_text(clean_text, limit=max_input_chars)
         messages = self.build_prompt_messages(bounded_text, mode_id)
 
         try:
@@ -379,7 +393,7 @@ class LocalLLMEngine:
             return InferenceResult(
                 mode_id=mode_id,
                 output_text=output.strip(),
-                model_label=f"Qwen2.5-0.5B ({bits}-bit MLX)",
+                model_label=display_name,
                 quant_bits=bits,
                 backend="mlx-local",
                 latency_sec=round(elapsed, 2),
