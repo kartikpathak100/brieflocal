@@ -874,7 +874,7 @@ class BriefLocalApp:
         self.store.set_flag("autotune", False)
 
     def _update_max_tokens(self, e: Any) -> None:
-        raw = 400 if e.control.value is None else int(round(float(e.control.value)))
+        raw = 600 if e.control.value is None else int(round(float(e.control.value)))
         p = self.store.get_model_prefs()
         self.store.set_model_prefs(p.variant, raw, p.temperature)
         self.max_tokens_label.value = f"Max output tokens: {self.store.get_model_prefs().max_tokens}"
@@ -1913,7 +1913,7 @@ class BriefLocalApp:
                     ),
                     ft.Row([ft.Text("Auto-tune models for this device", expand=True), self._flag_switch("autotune", True)]),
                     self.max_tokens_label,
-                    ft.Slider(min=64, max=512, divisions=14, value=prefs.max_tokens, on_change=self._update_max_tokens),
+                    ft.Slider(min=128, max=1024, divisions=14, value=max(128, min(1024, prefs.max_tokens)), on_change=self._update_max_tokens),
                     self.temperature_label,
                     ft.Slider(min=0.0, max=1.0, divisions=20, value=prefs.temperature, on_change=self._update_temperature),
                 ],

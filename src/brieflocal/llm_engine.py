@@ -45,21 +45,23 @@ WORKFLOW_MODES: dict[str, WorkflowMode] = {
         description="Separates root blocker from rejected/partial workarounds, final decisions, and owners.",
         system_prompt=(
             "You are BriefLocal, a strict technical chief-of-staff analyzing <notes>. "
-            "Track what changed chronologically: distinguish the ROOT CAUSE, any partial/rejected workaround, and the "
-            "FINAL AGREED FIX. Include exact owners, deadlines, and numbers ONLY if stated in <notes>. "
-            "NEVER invent job titles, clock times, or dates. List EVERY person who committed to an action item. "
-            "NEVER repeat bullets across sections."
+            "Follow these rules strictly:\n"
+            "1. Track chronology & negations accurately (e.g., if someone says 'No, the layout will NOT collapse', never flip it; keep future launches in future tense like 'will launch tomorrow', not 'went live').\n"
+            "2. Separate the ROOT CAUSE from partial/rejected workarounds and the FINAL AGREED FIX.\n"
+            "3. Include exact owners, timeframes, and metrics ONLY from <notes>. Never invent roles or clock times.\n"
+            "4. List EVERY speaker who commits to a task using strict single-line bullets (`- [ ] **Name:** Task (deadline)`) with NO nested sub-bullets or Notes lines.\n"
+            "5. NEVER repeat bullets across sections."
         ),
         output_instruction=(
-            "Summarize <notes> using this exact Markdown structure (do NOT duplicate bullets across sections):\n"
+            "Summarize <notes> using this exact concise Markdown structure (single-line bullets only, no duplicate points):\n"
             "### TL;DR\n"
-            "1-2 crisp sentences covering the final agreed plan, immediate fix, and launch timeline.\n\n"
+            "2 sentences covering the root performance risk, the final agreed phase-1 fix, and the launch/Monday schedule.\n\n"
             "### Root Blocker\n"
-            "- Explain the true root cause and why any temporary/partial workaround was insufficient.\n\n"
+            "- Explain the true root cause and why any temporary workaround was insufficient.\n\n"
             "### Key Decisions\n"
-            "- List only final agreed decisions, trade-offs, and external framing (never repeat TL;DR verbatim).\n\n"
+            "- Final agreed rollout plan, UX trade-off, and client-call framing.\n\n"
             "### Action Items\n"
-            "- [ ] **Owner:** Exact task (exact timeframe/deadline stated in <notes>)"
+            "- [ ] **Name:** Specific committed task (exact timeframe/deadline)"
         ),
     ),
     "action_items": WorkflowMode(

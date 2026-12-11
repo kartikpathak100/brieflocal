@@ -92,6 +92,17 @@ BUILTIN_MODELS: list[ModelSpec] = [
         description="Deep multi-speaker reasoning & accurate action items for 16-24 GB+ Macs.",
         mlx_repo="mlx-community/Qwen2.5-3B-Instruct-4bit",
     ),
+    ModelSpec(
+        id="qwen2.5-7b-4bit",
+        name="Qwen 2.5 7B (4-bit)",
+        hf_repo="Qwen/Qwen2.5-7B-Instruct",
+        bits=4,
+        est_disk_mb=4200,
+        min_ram_gb=12.0,
+        tier="pro",
+        description="Near-cloud reasoning & full speaker recall for 16 GB+ Apple Silicon Macs.",
+        mlx_repo="mlx-community/Qwen2.5-7B-Instruct-4bit",
+    ),
 ]
 
 LEGACY_ALIASES: dict[str, str] = {
