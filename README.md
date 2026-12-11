@@ -1,84 +1,190 @@
-# BriefLocal — 100% Offline Voice-to-Brief & Cross-Meeting Memory
+<div align="center">
 
-**BriefLocal** is a **100% free, open-source, paywall-free** local meeting studio built with **Python**, **Swift (`AVFoundation`)**, **INT8 `faster-whisper` (CTranslate2 + Silero VAD)**, **4-bit/8-bit Apple MLX (`Qwen2.5-0.5B-Instruct`)**, **SQLite FTS5**, and **Flet (Flutter)**.
+# BriefLocal
 
-Record meetings locally on your Mac, transcribe speech completely offline, distill structured summaries/actions/risks with a quantized on-device LLM, export Obsidian-ready Markdown, query across months of past meetings offline, and expose your meeting memory to Claude Desktop or Cursor via a local MCP server.
+**Your meetings, quantized and searchable on-device — zero cloud, zero Ollama setup, zero paywall.**
+
+Native CoreAudio Voice Capture · INT8 Faster-Whisper (`19.0×` RT) · 4-bit/8-bit Apple MLX (`138–167 tok/s`) · Offline Cross-Meeting RAG · MCP Server
+
+<p>
+  <img src="https://img.shields.io/badge/License-Apache--2.0-6366F1?style=for-the-badge" alt="Apache-2.0 License" />
+  <img src="https://img.shields.io/badge/Apple_Silicon-MLX_4--bit%20%2F%208--bit-34D399?style=for-the-badge&logo=apple&logoColor=white" alt="Apple Silicon MLX" />
+  <img src="https://img.shields.io/badge/Whisper_STT-INT8_CTranslate2-38D5F2?style=for-the-badge" alt="INT8 Whisper" />
+  <img src="https://img.shields.io/badge/Tests-74_Passed-81C995?style=for-the-badge" alt="74 Tests Passed" />
+  <img src="https://img.shields.io/badge/MCP-Ready-9B72CB?style=for-the-badge" alt="MCP Server" />
+</p>
+
+<p>
+  <a href="#why-brieflocal">Why BriefLocal</a> ·
+  <a href="#benchmarks">Real M2 Benchmarks</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#model-hub--device-tuning">Model Hub</a> ·
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="STRATEGY.md">Competitive Strategy</a>
+</p>
+
+<br />
+
+<img src="docs/preview-studio.png" alt="BriefLocal Gemini-inspired Dark Studio UI" width="860" />
+
+</div>
 
 ---
 
-## Dual-Quantized On-Device Pipeline
+## Why BriefLocal?
+
+Most meeting AI tools force an ugly trade-off: **upload confidential calls to cloud servers** (Otter, Fireflies, Granola) or **fight manual Ollama/GGUF/FFmpeg setups** that choke 8 GB–16 GB laptops.
+
+**BriefLocal** runs a complete **dual-quantized pipeline** straight on your machine with **0 bytes of audio or notes leaving your device** and **\$0/token API cost**:
+
+| Capability | Cloud AI Tools (Otter / Granola) | Typical OSS Tools (Meetily / MacWhisper) | **BriefLocal** |
+| :--- | :---: | :---: | :---: |
+| **Audio & Transcripts Never Leave Device** | ❌ Cloud upload | ⚠️ Often needs external server | ✅ **100% Air-Gapped (`HF_HUB_OFFLINE=1`)** |
+| **Zero-Config Setup** | ✅ SaaS | ❌ Manual Ollama / FFmpeg / GGUF | ✅ **Auto-tunes to your RAM, CPU & battery** |
+| **Ask Across Past Meetings (RAG)** | 💰 Paid tiers | ❌ Isolated `.md` files | ✅ **Offline SQLite FTS5 + cited `[1]` answers** |
+| **AI Coding Agent Integration** | ❌ Zapier/webhooks | ❌ None | ✅ **Built-in Read-Only MCP Server (stdio)** |
+| **Extensible Local Model Hub** | ❌ Locked models | ⚠️ Manual CLI | ✅ **1-Click Quantize & Run any HF Repo** |
+| **Pricing** | `$17–$30/mo` | Freemium / Paid Pro | ✅ **100% Free & Open Source** |
+
+---
+
+## Highlights
+
+- **Native macOS CoreAudio Voice Studio** — Zero-Homebrew Swift `AVAudioRecorder` capture (`mic_recorder.swift`) with live `MM:SS` timer, real-time dB meter, `.m4a`/`.mp3`/`.wav` import via macOS `afconvert`, and 1-click spoken demo synthesis (`say`).
+- **Dual-Quantized Edge Inference** — Runs **INT8 Whisper** on CPU (`19.0×` real-time) alongside **4-bit / 8-bit Apple MLX LLMs** on Metal GPU (`138–167 tok/s`) inside `< 850 MB` combined RAM.
+- **6 ASR-Hardened Meeting Workflows** — `Minutes`, `Risk Radar`, `Exec Recap`, `Action Items`, `Follow-Up Email`, and `Tone Polisher` tuned for noisy speech transcripts.
+- **Cross-Meeting Memory (`Ask`)** — Queries months of saved calls offline with SQLite FTS5 BM25 retrieval + local LLM synthesis and unified **Open Action Items** tracking.
+- **Schema-Enforced Extraction + Obsidian Vault** — Extracts `summary`, `decisions`, `action_items`, `risks`, and `quotes`, and writes YAML-frontmatter `.md` files straight to `~/BriefLocal Vault`.
+- **Gemini-Inspired 3-Tier Responsive UI** — Automatically adapts across **Mobile (`<640px`)**, **Tablet (`640–1023px`)**, and **Desktop (`>=1024px`)**.
+
+---
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    A["Mac Mic / Audio File<br/>(Swift AVAudioRecorder · 16kHz WAV)"] --> B["INT8 Whisper STT<br/>(faster-whisper + Silero VAD · 19x RT)"]
-    B --> C["4-bit / 8-bit Qwen2.5-0.5B<br/>(Apple MLX Metal · 138-166 tok/s)"]
-    C --> D["Schema Extraction & Briefs<br/>(Summary, Decisions, Actions, Risks)"]
-    D --> E["SQLite FTS5 Memory<br/>(Cross-Meeting RAG Q&A)"]
+    A["Mac Mic / Audio File<br/>(Swift CoreAudio · 16 kHz WAV)"] --> B["INT8 Whisper STT<br/>(faster-whisper + Silero VAD · 19× RT)"]
+    B --> C["4-bit / 8-bit Local LLM<br/>(Apple MLX Metal · 138–167 tok/s)"]
+    C --> D["Structured Extraction<br/>(Summary · Decisions · Actions · Risks)"]
+    D --> E["SQLite FTS5 Memory<br/>(Cross-Meeting Offline RAG)"]
     D --> F["Obsidian .md Vault &<br/>Local MCP Server (stdio)"]
 ```
 
 ---
 
-## Real Apple Silicon M2 Benchmarks
+<h2 id="benchmarks">Real Apple Silicon M2 Benchmarks</h2>
 
-Measured directly on a MacBook Air M2 (16GB Unified Memory, `mlx==0.32.5`, `mlx-lm==0.32.2`, `faster-whisper==1.2.1`):
+Measured directly on a **MacBook Air M2 (16 GB Unified Memory)** using `mlx==0.32.5`, `mlx-lm==0.32.2`, and `faster-whisper==1.2.1`:
 
 ### 1. Local LLM Quantization (`Qwen/Qwen2.5-0.5B-Instruct`, `group_size=64`)
 
-| Variant | Precision | Disk Size (MB) | Compression | Peak Metal RAM (MB) | Speed (tok/s) | Speedup |
+| Variant | Precision | Disk Size | Compression | Peak Metal RAM | Speed | Speedup |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Original BF16/FP16 | 16-bit | 953.3 | 1.00x | 1071.7 | 71.4 | 1.00x |
-| MLX 8-bit (`q8`) | 8-bit | 511.7 | 1.86x | 651.5 | 114.1 | 1.60x |
-| MLX 4-bit (`q4`) | 4-bit | 276.1 | 3.45x | 416.6 | 137.9 | 1.93x |
+| Original BF16/FP16 | `16-bit` | `953.3 MB` | `1.00×` | `1071.7 MB` | `71.4 tok/s` | `1.00×` |
+| MLX 8-bit (`q8`) | `8-bit` | `511.7 MB` | `1.86×` | `651.5 MB` | `114.1 tok/s` | `1.60×` |
+| **MLX 4-bit (`q4`)** | **`4-bit`** | **`276.1 MB`** | **`3.45×`** | **`416.6 MB`** | **`137.9 tok/s`** | **`1.93×`** |
 
-*(During interactive Studio runs, 4-bit MLX reaches **~165–167 tok/s**.)*
+> During interactive Studio sessions, 4-bit MLX reaches **`165–167 tok/s`**. Full telemetry in [benchmarks/BENCHMARK.md](benchmarks/BENCHMARK.md).
 
-### 2. Local Speech-to-Text (`faster-whisper` INT8 + Silero ONNX VAD)
+### 2. Offline Speech-to-Text (`faster-whisper` INT8 + Silero ONNX VAD)
 - **Model:** `whisper-tiny.en` (`INT8`, ~39 MB)
-- **Measured on 27.6s spoken 16kHz WAV:** `1.45s` transcription latency (**19.0x real-time**)
+- **Measured on 27.6s spoken 16 kHz WAV:** `1.45s` latency (**`19.0×` real-time**)
 
 ---
 
-## Key Features (100% Unlocked, Zero Paywall)
+<h2 id="model-hub--device-tuning">Per-Device Auto-Tuning & Extensible Model Hub</h2>
 
-1. **Native CoreAudio Voice Studio:** Zero-Homebrew Swift `AVAudioRecorder` capture (`mic_recorder.swift`) with live `MM:SS` timer, real-time dB audio meter, `.wav`/`.m4a`/`.mp3` import via macOS `afconvert`, and 1-click local spoken sample generation (`say`).
-2. **6 Unlocked Distillation Workflows:** `Minutes`, `Risk Radar`, `Exec Recap`, `Action Items`, `Follow-Up Email`, and `Tone Polisher` — all calibrated for noisy ASR speech transcripts.
-3. **Cross-Meeting Memory (Offline RAG):** Indexes every saved transcript and brief in SQLite FTS5 (`~/.brieflocal/memory.db`) so you can ask *"What did Acme promise last month?"* and get cited answers offline.
-4. **Schema-Enforced Extraction + Obsidian Vault Export:** Extracts `summary`, `decisions`, `action_items`, `risks`, and `quotes`, and writes clean YAML-frontmatter `.md` files straight to `~/BriefLocal Vault`.
-5. **Per-Device Hardware Auto-Tuner & Extensible Model Hub:** Profiles RAM (`8 GB` / `16 GB` / `24+ GB`), CPU cores, and battery/AC state (`sysctl` + `pmset` / `/proc/meminfo`) to auto-pick optimal models, plus a **Local Model Hub** (`src/brieflocal/model_registry.py`) to download/quantize `Qwen2.5-0.5B/1.5B/3B`, `Llama-3.2-1B`, `Gemma-2-2B`, or any custom Hugging Face repo—alongside a 3-tier responsive Gemini UI across **Mobile (`<640px`)**, **Tablet (`640–1023px`)**, and **Desktop (`>=1024px`)**.
-6. **Competitive Strategy & Go-To-Market:** See [STRATEGY.md](STRATEGY.md) for how BriefLocal competes against Otter.ai, Granola, MacWhisper, Meetily, and OpenWhispr.
-7. **Read-Only Local MCP Server (`src/brieflocal/mcp_server.py`):** Exposes `search_meetings`, `list_action_items`, `get_meeting`, and `list_meetings` over JSON-RPC stdio:
+BriefLocal inspects your RAM, CPU core count, and battery/AC state on startup (`hardware.py`) and lets you switch or quantize **any Hugging Face model** in **Settings -> Local LLM Model Hub**:
 
-```json
-{
-  "mcpServers": {
-    "brieflocal": {
-      "command": "/path/to/brieflocal/.venv/bin/python",
-      "args": ["/path/to/brieflocal/src/brieflocal/mcp_server.py"]
-    }
-  }
-}
+| Device Tier | Auto-Selected LLM | Whisper STT | Context Cap |
+| :--- | :--- | :--- | :---: |
+| **8 GB / Battery `<30%`** | `Qwen 2.5 0.5B (4-bit)` · `276 MB` | `tiny.en` (`INT8`) | `5,000` chars |
+| **16 GB (M1 / M2 / M3)** | `Qwen 2.5 1.5B (4-bit)` or `0.5B (8-bit)` | `base.en` (`INT8`) | `12,000` chars |
+| **24+ GB Workstation** | `Qwen 2.5 3B (4-bit)` or `Gemma 2 2B (4-bit)` | `small.en` (`INT8`) | `16,000` chars |
+
+Quantize any custom Hugging Face repo into a local MLX model from the UI (**Add Custom Model**) or CLI:
+
+```bash
+uv run python src/brieflocal/quantize.py --model Qwen/Qwen2.5-1.5B-Instruct --bits 4 --name qwen2.5-1.5b-4bit
 ```
 
 ---
 
-## Quickstart (Apple Silicon macOS)
+<h2 id="quickstart">Quickstart (Apple Silicon macOS)</h2>
 
 ```bash
+git clone https://github.com/kartikpathak100/brieflocal.git
 cd brieflocal
 uv sync
 
 # 1. Quantize Qwen2.5-0.5B locally to 4-bit & 8-bit MLX (one-time)
 uv run python src/brieflocal/quantize.py
 
-# 2. Cache local INT8 Whisper tiny.en weights (one-time)
+# 2. Cache INT8 Whisper tiny.en weights locally (one-time)
 uv run python -c "from pathlib import Path; from brieflocal.stt_engine import download_model; download_model('tiny.en', Path('models'))"
 
-# 3. Run the full test suite
+# 3. Run the 74-test verification suite
 uv run pytest -v
 
-# 4. Launch BriefLocal Studio (desktop or loopback web)
+# 4. Launch BriefLocal Studio (native window or loopback browser)
 uv run flet run src/main.py
 # or
 uv run flet run --web src/main.py
 ```
+
+---
+
+<details>
+<summary><strong>🔌 Connect Claude Desktop or Cursor via Local MCP Server</strong></summary>
+
+Expose `search_meetings`, `list_action_items`, `get_meeting`, and `list_meetings` (strictly read-only) over stdio JSON-RPC:
+
+```json
+{
+  "mcpServers": {
+    "brieflocal": {
+      "command": "/ABSOLUTE/PATH/TO/brieflocal/.venv/bin/python",
+      "args": ["/ABSOLUTE/PATH/TO/brieflocal/src/brieflocal/mcp_server.py"]
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><strong>📁 Project Structure</strong></summary>
+
+```text
+brieflocal/
+├── src/
+│   ├── main.py                      # Loopback + offline-enforced Flet entrypoint
+│   └── brieflocal/
+│       ├── native/mic_recorder.swift# Zero-Homebrew AVFoundation 16 kHz WAV recorder
+│       ├── voice_recorder.py        # CoreAudio capture, afconvert import & say demo
+│       ├── stt_engine.py            # Offline INT8 faster-whisper + Silero VAD
+│       ├── model_registry.py        # Built-in & custom HF model catalog + RAM fit
+│       ├── quantize.py              # MLX 4-bit/8-bit quantizer & benchmark suite
+│       ├── llm_engine.py            # Thread-safe MLX inference & 6 meeting workflows
+│       ├── hardware.py              # Per-device RAM/CPU/battery auto-tuner
+│       ├── structured.py            # JSON schema extraction + deterministic fallback
+│       ├── memory.py                # SQLite FTS5 cross-meeting RAG & action tracker
+│       ├── vault.py                 # Obsidian YAML-frontmatter Markdown exporter
+│       ├── mcp_server.py            # Read-only stdio MCP server
+│       ├── storage.py               # Local SQLite prefs & brief store (0600 perms)
+│       └── ui.py                    # Gemini-inspired 3-tier responsive Flet UI
+├── benchmarks/                      # Real M2 quantization JSON + Markdown reports
+├── tests/                           # 74 automated tests (unit, edge-case, MLX, STT)
+├── STRATEGY.md                      # Competitive analysis & roadmap
+├── PRIVACY.md & TERMS.md            # Local privacy guarantees & AI disclaimers
+└── THIRD_PARTY_NOTICES.md           # Apache-2.0, MIT, BSD-3, MPL-2.0 disclosures
+```
+
+</details>
+
+---
+
+## Privacy & Licensing
+
+- **Zero Telemetry / 0600 Permissions:** Notes, audio recordings (auto-deleted after transcription by default), and SQLite databases stay inside `~/.brieflocal/` with user-only `0700`/`0600` permissions. See [PRIVACY.md](PRIVACY.md) and [TERMS.md](TERMS.md).
+- **Apache-2.0 Open Source:** BriefLocal is licensed under [Apache-2.0](LICENSE). Model & dependency attributions are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
