@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from brieflocal.pipeline import (
+    GroundingReport,
     count_speaker_turns,
     extract_speakers,
     ground_check,
@@ -132,3 +133,155 @@ def test_run_two_pass_pipeline_end_to_end_with_mock_llm() -> None:
     assert len(fallback_rec["action_items"]) >= 1
     rendered = render_grounded_brief(grounded, complete_fn=None)
     assert "### TL;DR" in rendered
+
+
+def test_multiword_speakers_and_continuation_lines() -> None:
+    transcript = (
+        "Priya Sharma: We need to lock the release branch.\n"
+        "Also verify the migration script runs cleanly.\n"
+        "Dr. Patel: Latency spiked after the 30 day telemetry export.\n"
+        "Priya Sharma: I will run smoke checks before 9 AM."
+    )
+    assert count_speaker_turns(transcript) == 3
+    assert extract_speakers(transcript) == ["Priya Sharma", "Dr. Patel"]
+
+    chunks = segment_by_speaker_turns(transcript, max_turns=2, overlap_turns=1)
+    assert len(chunks) == 2
+    assert "Priya Sharma: We need to lock the release branch. Also verify the migration script runs cleanly." in chunks[0]
+    assert chunks[1].startswith("Dr. Patel:")
+
+
+def test_merge_and_deduplicate_upgrades_missing_deadline() -> None:
+    rec1 = {
+        "root_causes": [],
+        "partial_workarounds": [],
+        "final_decisions": [],
+        "action_items": [
+            {"owner": "Dev", "task": "Prepare index migration script for activity table", "deadline": "none"},
+        ],
+    }
+    rec2 = {
+        "root_causes": [],
+        "partial_workarounds": [],
+        "final_decisions": [],
+        "action_items": [
+            {"owner": "Dev", "task": "Prepare index migration script for activity table", "deadline": "Friday night"},
+        ],
+    }
+    merged, dups = merge_and_deduplicate([rec1, rec2])
+    assert dups == 1
+    assert len(merged["action_items"]) == 1
+    assert merged["action_items"][0]["deadline"] == "Friday night"
+
+
+def test_ground_check_drops_claims_with_hallucinated_times_and_logs_issues() -> None:
+    raw_transcript = (
+        "Priya Sharma: We can ship phase 1 tomorrow at 9 AM.\n"
+        "Dev: Redis only cut latency in half; unindexed joins are the real issue."
+    )
+    merged = {
+        "root_causes": [
+            "Unindexed joins are the real issue.",
+            "Database failed Wednesday at 6 PM during stress test.",
+        ],
+        "partial_workarounds": ["Redis only cut latency in half."],
+        "final_decisions": [
+            "Ship phase 1 tomorrow at 9 AM.",
+            "Hold security sign-off until Tuesday at 4:30 PM.",
+        ],
+        "action_items": [
+            {"owner": "Priya Sharma (Release)", "task": "Ship phase 1", "deadline": "tomorrow at 9 AM"},
+            {"owner": "Dev", "task": "Index activity joins", "deadline": "Monday"},
+            {"owner": "Phantom User", "task": "Send deck", "deadline": "none"},
+        ],
+    }
+    grounded, report = ground_check(merged, raw_transcript, chunks_processed=1, duplicates_removed=0)
+    assert report.ungrounded_claims_dropped == 2
+    assert report.ungrounded_deadlines_cleared == 1
+    assert report.ungrounded_owners_dropped == 1
+    assert len(grounded["root_causes"]) == 1
+    assert "Wednesday" not in " ".join(grounded["root_causes"])
+    assert len(grounded["final_decisions"]) == 1
+    assert "Tuesday" not in " ".join(grounded["final_decisions"])
+    assert grounded["action_items"][0]["owner"] == "Priya Sharma"
+    assert grounded["action_items"][0]["deadline"] == "tomorrow at 9 AM"
+    assert grounded["action_items"][1]["deadline"] == "none"
+    assert grounded["action_items"][2]["owner"] == "Unassigned"
+    assert len(report.grounding_issues) == 4
+    assert "bad times" in report.badge_text()
+    assert "bad owners" in report.badge_text()
+    assert "bad claims" in report.badge_text()
+
+
+def test_render_grounded_brief_replaces_hallucinated_tldr_deterministically() -> None:
+    raw_transcript = (
+        "Dev: Unindexed joins caused 4.2s query spikes.\n"
+        "Priya: Disabling the telemetry widget tonight locks the release for 9 AM tomorrow."
+    )
+    grounded = {
+        "root_causes": ["Unindexed joins caused 4.2s query spikes."],
+        "partial_workarounds": [],
+        "final_decisions": ["Disable telemetry widget tonight for the 9 AM tomorrow launch."],
+        "action_items": [{"owner": "Priya", "task": "Disable telemetry widget", "deadline": "tonight"}],
+    }
+    report = GroundingReport(chunks_processed=1, speakers_detected=["Dev", "Priya"])
+
+    def bad_tldr_llm(*args, **kwargs) -> str:
+        return "The server crashed on Thursday at 7 PM and will resume Friday."
+
+    rendered = render_grounded_brief(
+        grounded,
+        complete_fn=bad_tldr_llm,
+        raw_text=raw_transcript,
+        report=report,
+    )
+    assert report.tldr_fallback_used is True
+    assert "Thursday" not in rendered
+    assert "7 PM" not in rendered
+    assert "Unindexed joins caused 4.2s query spikes." in rendered
+    assert "TL;DR fallback" in report.badge_text()
+
+
+def test_spoken_number_word_grounding() -> None:
+    raw_transcript = (
+        "Dev: The telemetry endpoint pulls 30 days of events.\n"
+        "Priya: Give me 3 minutes to toggle the flag."
+    )
+    merged = {
+        "root_causes": [],
+        "partial_workarounds": [],
+        "final_decisions": [],
+        "action_items": [
+            {"owner": "Dev", "task": "Paginate telemetry events", "deadline": "thirty days"},
+            {"owner": "Priya", "task": "Toggle feature flag", "deadline": "three minutes"},
+        ],
+    }
+    grounded, report = ground_check(merged, raw_transcript)
+    assert report.ungrounded_deadlines_cleared == 0
+    assert grounded["action_items"][0]["deadline"] == "thirty days"
+    assert grounded["action_items"][1]["deadline"] == "three minutes"
+    assert "100% grounded" in report.badge_text()
+
+
+def test_pass1_json_trailing_comma_repair_and_empty_transcript() -> None:
+    raw_json_with_trailing_comma = (
+        '{"root_causes": ["Missing index on events.",], '
+        '"partial_workarounds": [], '
+        '"final_decisions": ["Ship tomorrow",], '
+        '"action_items": [{"owner": "Dev", "task": "Add index", "deadline": "tomorrow",},],}'
+    )
+    rec = pass1_extract_chunk(
+        "Dev: Missing index on events; I will add it tomorrow.",
+        lambda *a, **kw: raw_json_with_trailing_comma,
+    )
+    assert rec["root_causes"] == ["Missing index on events."]
+    assert rec["action_items"][0]["owner"] == "Dev"
+
+    assert segment_by_speaker_turns("   \n\n  ") == []
+    brief, grounded, report = run_two_pass_pipeline(
+        "Plain unlabelled paragraph about fixing the API before launch.",
+        lambda *a, **kw: "not json",
+    )
+    assert "### TL;DR" in brief
+    assert report.chunks_processed == 1
+    assert grounded["action_items"] == []

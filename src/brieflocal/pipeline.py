@@ -7,16 +7,21 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-_SPEAKER_LINE_RE = re.compile(r"^([A-Z][A-Za-z0-9_.-]{1,24}):\s*(.*)$")
+_SPEAKER_LINE_RE = re.compile(r"^([A-Z][A-Za-z0-9_.-]{1,24}(?:\s+[A-Z][A-Za-z0-9_.-]{1,24})?):\s*(.*)$")
 _TIME_OR_DAY_TOKEN_RE = re.compile(
     r"\b(\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?|monday|tuesday|wednesday|thursday|friday|"
     r"saturday|sunday|today|tomorrow|tonight|yesterday|morning|afternoon|evening|night|"
-    r"one|two|three|four|five|six|seven|eight|nine|ten|twelve|"
+    r"zero|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|sixty|"
     r"minutes?|mins?|hours?|hrs?|days?|weeks?|phase\s*\d)\b",
+    re.I,
+)
+_EXPLICIT_CLOCK_OR_WEEKDAY_RE = re.compile(
+    r"\b(\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b",
     re.I,
 )
 
 _NUM_WORD_MAP = {
+    "zero": "0",
     "one": "1",
     "two": "2",
     "three": "3",
@@ -28,6 +33,11 @@ _NUM_WORD_MAP = {
     "nine": "9",
     "ten": "10",
     "twelve": "12",
+    "fifteen": "15",
+    "twenty": "20",
+    "thirty": "30",
+    "forty": "40",
+    "sixty": "60",
 }
 _WORD_NUM_MAP = {v: k for k, v in _NUM_WORD_MAP.items()}
 
@@ -41,16 +51,26 @@ class GroundingReport:
     verified_owners: list[str] = field(default_factory=list)
     ungrounded_owners_dropped: int = 0
     ungrounded_deadlines_cleared: int = 0
+    ungrounded_claims_dropped: int = 0
+    tldr_fallback_used: bool = False
     duplicates_removed: int = 0
+    grounding_issues: list[str] = field(default_factory=list)
 
     def badge_text(self) -> str:
         parts = [f"2-Pass · {self.chunks_processed} chunk{'s' if self.chunks_processed != 1 else ''}"]
         if self.speakers_detected:
             parts.append(f"{len(self.speakers_detected)} speakers")
-        if self.ungrounded_deadlines_cleared or self.ungrounded_owners_dropped:
-            parts.append(
-                f"grounded ({self.ungrounded_deadlines_cleared} bad times, {self.ungrounded_owners_dropped} bad owners filtered)"
-            )
+        filters: list[str] = []
+        if self.ungrounded_deadlines_cleared:
+            filters.append(f"{self.ungrounded_deadlines_cleared} bad times")
+        if self.ungrounded_owners_dropped:
+            filters.append(f"{self.ungrounded_owners_dropped} bad owners")
+        if self.ungrounded_claims_dropped:
+            filters.append(f"{self.ungrounded_claims_dropped} bad claims")
+        if self.tldr_fallback_used:
+            filters.append("TL;DR fallback")
+        if filters:
+            parts.append(f"grounded ({', '.join(filters)} filtered)")
         else:
             parts.append("100% grounded")
         return " · ".join(parts)
@@ -313,7 +333,7 @@ def merge_and_deduplicate(records: list[dict[str, Any]]) -> tuple[dict[str, Any]
 def _canonical_time_tokens(text: str) -> set[str]:
     tokens: set[str] = set()
     for match in _TIME_OR_DAY_TOKEN_RE.findall(text.lower()):
-        tok = re.sub(r"\s+", "", match.strip())
+        tok = re.sub(r"[\s.]+", "", match.strip())
         tokens.add(tok)
         if tok in _NUM_WORD_MAP:
             tokens.add(_NUM_WORD_MAP[tok])
@@ -327,13 +347,27 @@ def _canonical_time_tokens(text: str) -> set[str]:
     return tokens
 
 
+def _ungrounded_explicit_time_tokens(
+    text: str,
+    raw_time_tokens: set[str],
+    raw_lower: str,
+) -> list[str]:
+    """Return normalized explicit weekdays or clock times in text absent from raw transcript."""
+    ungrounded: list[str] = []
+    for match in _EXPLICIT_CLOCK_OR_WEEKDAY_RE.findall(text.lower()):
+        tok = re.sub(r"[\s.]+", "", match.strip())
+        if tok not in raw_time_tokens and tok not in raw_lower and tok not in ungrounded:
+            ungrounded.append(tok)
+    return ungrounded
+
+
 def ground_check(
     merged: dict[str, Any],
     raw_text: str,
     chunks_processed: int = 1,
     duplicates_removed: int = 0,
 ) -> tuple[dict[str, Any], GroundingReport]:
-    """Validate assigned owners against speakers and verify time/date strings against raw_text."""
+    """Validate owners, deadlines, and explicit time/weekday claims against raw_text."""
     speakers = extract_speakers(raw_text)
     raw_lower = raw_text.lower()
     raw_time_tokens = _canonical_time_tokens(raw_text)
@@ -341,18 +375,28 @@ def ground_check(
     verified_owners: list[str] = []
     bad_owners = 0
     bad_deadlines = 0
+    bad_claims = 0
+    issues: list[str] = []
     clean_actions: list[dict[str, str]] = []
 
     for act in merged.get("action_items", []):
         raw_owner = str(act.get("owner", "")).strip()
-        # Strip hallucinated parenthetical roles like "Priya (Marketing)" -> "Priya"
-        owner_base = re.split(r"[\s(\[/,]+", raw_owner)[0].strip() if raw_owner else ""
+        # Strip hallucinated parenthetical/bracketed roles like "Priya (Marketing)" -> "Priya"
+        cleaned_owner = re.split(r"\s*[\(\[/,]+", raw_owner)[0].strip() if raw_owner else ""
+        owner_base = cleaned_owner.split()[0].strip() if cleaned_owner else ""
 
         matched_owner = ""
         for sp in speakers:
-            if sp.lower() == owner_base.lower():
+            if sp.lower() == cleaned_owner.lower():
                 matched_owner = sp
                 break
+        if not matched_owner and owner_base:
+            for sp in speakers:
+                if sp.split()[0].lower() == owner_base.lower():
+                    matched_owner = sp
+                    break
+        if not matched_owner and cleaned_owner and re.search(rf"\b{re.escape(cleaned_owner)}\b", raw_text, re.I):
+            matched_owner = cleaned_owner
         if not matched_owner and owner_base and re.search(rf"\b{re.escape(owner_base)}\b", raw_text, re.I):
             matched_owner = owner_base
 
@@ -362,6 +406,7 @@ def ground_check(
                 matched_owner = "Unassigned"
             else:
                 matched_owner = "Team"
+            issues.append(f"Replaced ungrounded owner '{raw_owner or 'empty'}' with '{matched_owner}'.")
 
         if matched_owner not in ("Unassigned", "Team") and matched_owner not in verified_owners:
             verified_owners.append(matched_owner)
@@ -369,7 +414,6 @@ def ground_check(
         deadline = str(act.get("deadline", "none")).strip() or "none"
         if deadline.lower() not in ("none", "null", "n/a", "unspecified", ""):
             dl_tokens = _canonical_time_tokens(deadline)
-            # Check explicit clock times (like "5pm") or weekday/numeric anchors
             has_ungrounded = False
             for tok in dl_tokens:
                 if tok in ("minutes", "minute", "mins", "min", "hours", "hour", "hrs", "hr", "days", "day", "weeks", "week"):
@@ -378,6 +422,7 @@ def ground_check(
                     has_ungrounded = True
                     break
             if has_ungrounded:
+                issues.append(f"Cleared ungrounded deadline '{deadline}' for '{matched_owner}'.")
                 deadline = "none"
                 bad_deadlines += 1
         else:
@@ -385,10 +430,24 @@ def ground_check(
 
         clean_actions.append({"owner": matched_owner, "task": act["task"], "deadline": deadline})
 
+    clean_sections: dict[str, list[str]] = {}
+    for key in ("root_causes", "partial_workarounds", "final_decisions"):
+        kept: list[str] = []
+        for statement in merged.get(key, []):
+            bad_tokens = _ungrounded_explicit_time_tokens(str(statement), raw_time_tokens, raw_lower)
+            if bad_tokens:
+                bad_claims += 1
+                issues.append(
+                    f"Dropped ungrounded {key} claim citing {', '.join(bad_tokens)}: {str(statement)[:80]}"
+                )
+            else:
+                kept.append(statement)
+        clean_sections[key] = kept
+
     grounded = {
-        "root_causes": list(merged.get("root_causes", [])),
-        "partial_workarounds": list(merged.get("partial_workarounds", [])),
-        "final_decisions": list(merged.get("final_decisions", [])),
+        "root_causes": clean_sections["root_causes"],
+        "partial_workarounds": clean_sections["partial_workarounds"],
+        "final_decisions": clean_sections["final_decisions"],
         "action_items": clean_actions,
     }
     report = GroundingReport(
@@ -397,7 +456,9 @@ def ground_check(
         verified_owners=verified_owners,
         ungrounded_owners_dropped=bad_owners,
         ungrounded_deadlines_cleared=bad_deadlines,
+        ungrounded_claims_dropped=bad_claims,
         duplicates_removed=duplicates_removed,
+        grounding_issues=issues,
     )
     return grounded, report
 
@@ -405,6 +466,8 @@ def ground_check(
 def render_grounded_brief(
     grounded: dict[str, Any],
     complete_fn: Callable[..., str] | None = None,
+    raw_text: str | None = None,
+    report: GroundingReport | None = None,
 ) -> str:
     """Pass 2: Render deduplicated, grounded sections cleanly with an optional 2-sentence TL;DR."""
     tldr = ""
@@ -424,6 +487,17 @@ def render_grounded_brief(
             ).strip()
         except Exception:
             tldr = ""
+
+    if tldr and raw_text is not None:
+        raw_time_tokens = _canonical_time_tokens(raw_text)
+        bad_tldr_tokens = _ungrounded_explicit_time_tokens(tldr, raw_time_tokens, raw_text.lower())
+        if bad_tldr_tokens:
+            tldr = ""
+            if report is not None:
+                report.tldr_fallback_used = True
+                report.grounding_issues.append(
+                    f"Replaced TL;DR with deterministic summary due to ungrounded time/weekday: {', '.join(bad_tldr_tokens)}."
+                )
 
     if not tldr:
         parts = grounded.get("root_causes", [])[:1] + grounded.get("final_decisions", [])[:1]
@@ -476,5 +550,5 @@ def run_two_pass_pipeline(
         chunks_processed=len(chunks),
         duplicates_removed=dups,
     )
-    rendered = render_grounded_brief(grounded, complete_fn=complete_fn)
+    rendered = render_grounded_brief(grounded, complete_fn=complete_fn, raw_text=text, report=report)
     return rendered, grounded, report
