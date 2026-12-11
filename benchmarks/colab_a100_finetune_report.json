@@ -1,0 +1,33 @@
+{
+  "gpu": "NVIDIA A100-SXM4-40GB",
+  "vram_gb": 39.49,
+  "base_model": "Qwen/Qwen2.5-7B-Instruct",
+  "v1_train_metrics": {
+    "train_runtime": 68.7562,
+    "train_samples_per_second": 2.094,
+    "train_steps_per_second": 0.262,
+    "total_flos": 6178710169239552.0,
+    "train_loss": 2.275644752714369,
+    "epoch": 3.0
+  },
+  "v1_eval_metrics": {
+    "eval_loss": 2.0230085849761963,
+    "eval_entropy": 2.3470025062561035,
+    "eval_mean_token_accuracy": 0.5950015783309937,
+    "eval_num_tokens": 121551.0
+  },
+  "v2_train_metrics": {
+    "train_runtime": 41.4584,
+    "train_samples_per_second": 2.509,
+    "train_steps_per_second": 0.338,
+    "total_flos": 4522930529918976.0,
+    "train_loss": 1.8484602655683244,
+    "epoch": 2.0
+  },
+  "v2_eval_metrics": {
+    "eval_loss": 1.7924128770828247,
+    "eval_entropy": 1.924566388130188,
+    "eval_mean_token_accuracy": 0.6328780055046082,
+    "eval_num_tokens": 84680.0
+  }
+}

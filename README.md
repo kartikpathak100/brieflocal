@@ -123,7 +123,14 @@ Train and retrain **Qwen 2.5 3B / 7B Instruct** on BriefLocal's grounded 2-pass 
 
 - **Dataset (`training_data/`):** `30` domain scenarios across `10` tracks + `2` real-world benchmark transcripts → **`64` validated Pass-1 JSON / Pass-2 TL;DR chat examples** (`48` train / `8` valid / `8` held-out test), plus a **`68`-example `v2` hard-negative split** (`training_data/v2/train.jsonl`) targeting pace-note exclusion, raw-dict prevention, and root-cause vs. partial-workaround separation.
 - **Measured Base `Qwen 2.5 3B (4-bit)` Baseline (`benchmarks` via `eval_harness.py`):** `88.75%` composite score (`100.0%` JSON valid · `100.0%` zero dict leaks · `100.0%` zero duplicate sections · `75.0%` root-cause recall · `58.3%` owner accuracy · `7.55s` avg latency · `2317.78 MB` peak RAM on M2) — targeted directly by Round-1 (`v1`) and Round-2 (`v2`) QLoRA fine-tuning.
-- **Google Colab Cloud GPU Workflow ([`notebooks/brieflocal_colab_finetune.ipynb`](notebooks/brieflocal_colab_finetune.ipynb)):** Auto-detects Colab VRAM (`T4` 16 GB → `Qwen2.5-3B-Instruct`, `L4`/`A100` 22 GB+ → `Qwen2.5-7B-Instruct`), runs Round-1 QLoRA + Round-2 hard-negative retraining with `peft`/`trl`/`bitsandbytes`, saves checkpoints to Google Drive, and converts back to 4-bit Apple MLX (`qwen2.5-3b-brieflocal-4bit`):
+- **Google Colab NVIDIA A100-SXM4-40GB Training & Retraining Results ([`benchmarks/colab_a100_finetune_report.json`](benchmarks/colab_a100_finetune_report.json)):** Trained `Qwen/Qwen2.5-7B-Instruct` (`4-bit NF4`, `bf16`, `LoRA r=16, alpha=32`) directly on Google Colab:
+
+| Training Round | Epochs | Runtime | Train Loss | Held-Out Eval Loss | Held-Out Token Accuracy |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Round 1 (`v1` Baseline QLoRA)** | `3` | `68.76s` | `2.2756` | `2.0230` | `59.50%` |
+| **Round 2 (`v2` Hard-Negative Retrain)** | `2` | `41.46s` | **`1.8485`** (`-0.427`) | **`1.7924`** (`-0.231`) | **`63.29%`** (`+3.79%`) |
+
+- **Google Colab Cloud GPU Workflow ([`notebooks/brieflocal_colab_finetune.ipynb`](notebooks/brieflocal_colab_finetune.ipynb)):** Auto-detects Colab VRAM (`T4` 16 GB → `Qwen2.5-3B-Instruct`, `L4`/`A100` 22 GB+ → `Qwen2.5-7B-Instruct`), runs Round-1 QLoRA + Round-2 hard-negative retraining with `peft`/`trl`/`bitsandbytes`, saves checkpoints directly or to Google Drive, and converts back to 4-bit Apple MLX (`qwen2.5-3b-brieflocal-4bit`):
 
 ```bash
 # Convert Colab-merged HF checkpoint into 4-bit Apple MLX for BriefLocal Model Hub:
