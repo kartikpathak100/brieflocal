@@ -26,6 +26,7 @@ class ModelSpec:
     tier: str  # "light", "balanced", "pro"
     description: str
     custom: bool = False
+    mlx_repo: str = ""
 
 
 BUILTIN_MODELS: list[ModelSpec] = [
@@ -58,6 +59,7 @@ BUILTIN_MODELS: list[ModelSpec] = [
         min_ram_gb=8.0,
         tier="balanced",
         description="Stronger reasoning & JSON extraction for 8-16 GB Macs.",
+        mlx_repo="mlx-community/Qwen2.5-1.5B-Instruct-4bit",
     ),
     ModelSpec(
         id="llama-3.2-1b-4bit",
@@ -84,10 +86,11 @@ BUILTIN_MODELS: list[ModelSpec] = [
         name="Qwen 2.5 3B (4-bit)",
         hf_repo="Qwen/Qwen2.5-3B-Instruct",
         bits=4,
-        est_disk_mb=1850,
+        est_disk_mb=1740,
         min_ram_gb=16.0,
         tier="pro",
-        description="Deep multi-meeting RAG & complex extraction for 16-24 GB+ Macs.",
+        description="Deep multi-speaker reasoning & accurate action items for 16-24 GB+ Macs.",
+        mlx_repo="mlx-community/Qwen2.5-3B-Instruct-4bit",
     ),
 ]
 

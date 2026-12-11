@@ -439,8 +439,8 @@ def test_get_model_prefs_recovers_from_corrupted_sqlite_settings(tmp_path: Path)
 
     prefs = store.get_model_prefs()
     assert prefs.variant == "4bit"
-    assert prefs.max_tokens == 220
-    assert prefs.temperature == pytest.approx(0.25)
+    assert prefs.max_tokens == 400
+    assert prefs.temperature == pytest.approx(0.0)
 
 
 # ---------------------------------------------------------------------------

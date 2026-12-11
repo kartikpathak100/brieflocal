@@ -114,7 +114,7 @@ def tune(hw: HardwareProfile, available_llm: list[str], available_stt: list[str]
         pref_stt = ["small.en", "base.en", "tiny.en"]
         chars = 16000
     else:
-        pref_llm = ["qwen2.5-1.5b-4bit", "8bit", "qwen2.5-0.5b-8bit", "4bit"]
+        pref_llm = ["qwen2.5-3b-4bit", "qwen2.5-1.5b-4bit", "8bit", "qwen2.5-0.5b-8bit", "4bit"]
         pref_stt = ["base.en", "tiny.en"]
         chars = 12000
 

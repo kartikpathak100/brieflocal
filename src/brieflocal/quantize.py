@@ -104,8 +104,25 @@ def quantize_model(
 
 
 def install_and_quantize_spec(spec: Any, models_dir: Path, group_size: int = 64) -> Path:
-    """Download & quantize any ModelSpec from Hugging Face into models/<spec.id>."""
+    """Install pre-quantized MLX repo (when available) or quantize HF weights locally."""
     target = Path(models_dir) / spec.id
+    if (target / "config.json").exists():
+        return target
+    mlx_repo = getattr(spec, "mlx_repo", "")
+    if mlx_repo:
+        target.mkdir(parents=True, exist_ok=True)
+        prev_hf = os.environ.pop("HF_HUB_OFFLINE", None)
+        prev_tr = os.environ.pop("TRANSFORMERS_OFFLINE", None)
+        try:
+            from huggingface_hub import snapshot_download
+
+            snapshot_download(repo_id=mlx_repo, local_dir=str(target))
+            return target
+        finally:
+            if prev_hf is not None:
+                os.environ["HF_HUB_OFFLINE"] = prev_hf
+            if prev_tr is not None:
+                os.environ["TRANSFORMERS_OFFLINE"] = prev_tr
     return quantize_model(
         hf_model=spec.hf_repo,
         output_dir=target,

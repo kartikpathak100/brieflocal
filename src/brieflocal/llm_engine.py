@@ -39,20 +39,27 @@ class WorkflowMode:
 WORKFLOW_MODES: dict[str, WorkflowMode] = {
     "executive_recap": WorkflowMode(
         id="executive_recap",
-        name="Executive Recap (TL;DR + Decisions)",
+        name="Executive Recap (Blocker, Decisions & Actions)",
         short_label="Exec Recap",
         pro_only=False,
-        description="Turn raw, messy meeting notes into a crisp 3-bullet TL;DR and Key Decisions.",
+        description="Separates root blocker from rejected/partial workarounds, final decisions, and owners.",
         system_prompt=(
-            "You are BriefLocal, a concise executive assistant. "
-            "Use ONLY facts inside <notes>. Never repeat a bullet across sections."
+            "You are BriefLocal, a strict technical chief-of-staff analyzing <notes>. "
+            "Track what changed chronologically: distinguish the ROOT CAUSE, any partial/rejected workaround, and the "
+            "FINAL AGREED FIX. Include exact owners, deadlines, and numbers ONLY if stated in <notes>. "
+            "NEVER invent job titles, clock times, or dates. List EVERY person who committed to an action item. "
+            "NEVER repeat bullets across sections."
         ),
         output_instruction=(
-            "Summarize <notes> using this exact Markdown structure (do not duplicate bullets):\n"
+            "Summarize <notes> using this exact Markdown structure (do NOT duplicate bullets across sections):\n"
             "### TL;DR\n"
-            "- (3 short high-level summary bullets)\n\n"
-            "### Key Decisions & Blockers\n"
-            "- (2-3 concrete decisions or blockers with owners/dates)"
+            "1-2 crisp sentences covering the final agreed plan, immediate fix, and launch timeline.\n\n"
+            "### Root Blocker\n"
+            "- Explain the true root cause and why any temporary/partial workaround was insufficient.\n\n"
+            "### Key Decisions\n"
+            "- List only final agreed decisions, trade-offs, and external framing (never repeat TL;DR verbatim).\n\n"
+            "### Action Items\n"
+            "- [ ] **Owner:** Exact task (exact timeframe/deadline stated in <notes>)"
         ),
     ),
     "action_items": WorkflowMode(
@@ -60,13 +67,14 @@ WORKFLOW_MODES: dict[str, WorkflowMode] = {
         name="Action Items Extractor",
         short_label="Action Items",
         pro_only=False,
-        description="Extract owner, deliverable, and deadline/priority into a clean checklist.",
+        description="Extract owner, specific deliverable, and exact deadline/timeframe into a checklist.",
         system_prompt=(
-            "You extract concrete action items strictly from <notes>. Do not invent tasks."
+            "You extract final agreed action items strictly from <notes>. Capture each person's committed task "
+            "with their exact deadline or timeframe. Ignore rejected ideas."
         ),
         output_instruction=(
-            "List every action item from <notes> once using this exact format:\n"
-            "- [ ] **Owner:** Task (Deadline / Status)"
+            "List every committed action item from <notes> once using this exact format:\n"
+            "- [ ] **Owner:** Specific task (Exact deadline / timeframe)"
         ),
     ),
     "follow_up_email": WorkflowMode(
@@ -76,12 +84,12 @@ WORKFLOW_MODES: dict[str, WorkflowMode] = {
         pro_only=False,
         description="Draft a concise, high-clarity US-business follow-up email from raw notes.",
         system_prompt=(
-            "You write concise, polite US business follow-up emails strictly from <notes>."
+            "You write concise, polite US business follow-up emails strictly from final decisions in <notes>."
         ),
         output_instruction=(
             "Draft a ready-to-send follow-up email from <notes> with:\n"
             "**Subject:** (clear subject line)\n\n"
-            "(Short greeting, 3-4 crisp status/next-step bullets, and brief sign-off)"
+            "(Short greeting, 3-4 crisp status/final-plan bullets with owners & dates, and brief sign-off)"
         ),
     ),
     "tone_polisher": WorkflowMode(
@@ -95,7 +103,7 @@ WORKFLOW_MODES: dict[str, WorkflowMode] = {
             "while preserving every factual metric, name, and date."
         ),
         output_instruction=(
-            "Rewrite <notes> into clear, diplomatic, scannable executive prose (under 130 words)."
+            "Rewrite <notes> into clear, diplomatic, scannable executive prose (under 140 words)."
         ),
     ),
     "meeting_minutes": WorkflowMode(
@@ -103,14 +111,16 @@ WORKFLOW_MODES: dict[str, WorkflowMode] = {
         name="Meeting Minutes",
         short_label="Minutes",
         pro_only=False,
-        description="Clean minutes from a spoken transcript: topics, decisions, next steps.",
+        description="Structured minutes from spoken calls: root issues, final decisions, owners & deadlines.",
         system_prompt=(
-            "You turn noisy speech transcripts inside <notes> into clean minutes. Ignore filler words "
-            "(um, uh, like). Use only facts in <notes>; never invent names or numbers."
+            "You turn multi-speaker speech transcripts inside <notes> into accurate engineering & business minutes. "
+            "Ignore filler words (um, uh, like). Distinguish temporary workarounds from the final agreed fix. "
+            "Never duplicate bullets across sections."
         ),
         output_instruction=(
-            "Write minutes with this exact structure, each bullet once:\n"
-            "### Topics Discussed\n- ...\n\n### Decisions Made\n- ...\n\n### Next Steps\n- Owner: task (date)"
+            "Write minutes with this exact structure (do not repeat bullets across sections):\n"
+            "### Root Problem & Context\n- ...\n\n### Final Decisions & Trade-Offs\n- ...\n\n"
+            "### Action Items\n- [ ] **Owner:** Task (exact deadline)"
         ),
     ),
     "risk_radar": WorkflowMode(
@@ -118,11 +128,14 @@ WORKFLOW_MODES: dict[str, WorkflowMode] = {
         name="Risks & Open Questions",
         short_label="Risk Radar",
         pro_only=False,
-        description="Surface blockers, schedule risks and unresolved questions.",
-        system_prompt="You flag risks strictly from <notes>. Do not speculate beyond what was said.",
+        description="Surface blockers, UX/launch trade-offs, and unresolved dependencies.",
+        system_prompt=(
+            "You identify technical blockers, UX trade-offs, and launch risks strictly from <notes>. "
+            "Distinguish resolved blockers from remaining follow-up work."
+        ),
         output_instruction=(
-            "Use this exact structure:\n### Blockers\n- ...\n\n### Schedule / Scope Risks\n- ...\n\n"
-            "### Open Questions\n- ..."
+            "Use this exact structure (no duplicate bullets):\n### Root Blockers\n- ...\n\n"
+            "### Accepted Trade-Offs & Launch Risks\n- ...\n\n### Open Dependencies\n- ..."
         ),
     ),
 }
@@ -368,8 +381,8 @@ class LocalLLMEngine:
                 )
                 sampler = make_sampler(temp=max(0.0, float(temperature)))
                 logits_processors = make_logits_processors(
-                    repetition_penalty=1.15,
-                    repetition_context_size=64,
+                    repetition_penalty=1.05,
+                    repetition_context_size=48,
                 )
 
                 mx.reset_peak_memory()

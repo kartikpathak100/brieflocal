@@ -874,7 +874,7 @@ class BriefLocalApp:
         self.store.set_flag("autotune", False)
 
     def _update_max_tokens(self, e: Any) -> None:
-        raw = 220 if e.control.value is None else int(round(float(e.control.value)))
+        raw = 400 if e.control.value is None else int(round(float(e.control.value)))
         p = self.store.get_model_prefs()
         self.store.set_model_prefs(p.variant, raw, p.temperature)
         self.max_tokens_label.value = f"Max output tokens: {self.store.get_model_prefs().max_tokens}"
