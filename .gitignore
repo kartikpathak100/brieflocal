@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 models/
+adapters/
 src/brieflocal/native/mic_recorder
 *.db
 *.db-shm

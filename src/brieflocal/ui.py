@@ -1316,7 +1316,7 @@ class BriefLocalApp:
                                 ft.Text(
                                     "Transcribing audio with INT8 Whisper..."
                                     if self.is_transcribing
-                                    else f"Distilling with Qwen2.5-0.5B ({self._variant()})...",
+                                    else f"Distilling with {(self.engine.registry.get(self._variant()).name if self.engine.registry.get(self._variant()) else self._variant())}...",
                                     size=14,
                                     color=Palette.MUTED,
                                 ),
@@ -1353,7 +1353,7 @@ class BriefLocalApp:
                     pill_badge("Rule-based preview (MLX weights unavailable)", Palette.SURFACE_ALT, Palette.AMBER)
                 )
             if r.truncated_input:
-                extra_notes.append(pill_badge("Long input truncated for 0.5B context", Palette.SURFACE_ALT, Palette.AMBER))
+                extra_notes.append(pill_badge("Long input truncated to fit local context cap", Palette.SURFACE_ALT, Palette.AMBER))
 
             items.append(
                 ft.Row(
@@ -1994,6 +1994,9 @@ class BriefLocalApp:
                                     ft.Row(
                                         [
                                             ft.Text(spec.name, size=13, weight=ft.FontWeight.W_600, color=Palette.TEXT),
+                                            pill_badge("BriefLocal LoRA", Palette.CARD, Palette.CYAN)
+                                            if "brieflocal" in spec.id
+                                            else ft.Container(width=0, height=0),
                                             pill_badge(fit_label, Palette.CARD, fit_color),
                                             pill_badge(f"~{spec.est_disk_mb} MB", Palette.CARD, Palette.SUBTLE),
                                         ],

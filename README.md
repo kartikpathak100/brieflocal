@@ -10,7 +10,7 @@ Native CoreAudio Voice Capture · INT8 Faster-Whisper (`19.0×` RT) · 4-bit/8-b
   <img src="https://img.shields.io/badge/License-Apache--2.0-6366F1?style=for-the-badge" alt="Apache-2.0 License" />
   <img src="https://img.shields.io/badge/Apple_Silicon-MLX_4--bit%20%2F%208--bit-34D399?style=for-the-badge&logo=apple&logoColor=white" alt="Apple Silicon MLX" />
   <img src="https://img.shields.io/badge/Whisper_STT-INT8_CTranslate2-38D5F2?style=for-the-badge" alt="INT8 Whisper" />
-  <img src="https://img.shields.io/badge/Tests-88_Passed-81C995?style=for-the-badge" alt="88 Tests Passed" />
+  <img src="https://img.shields.io/badge/Tests-93_Passed-81C995?style=for-the-badge" alt="93 Tests Passed" />
   <img src="https://img.shields.io/badge/MCP-Ready-9B72CB?style=for-the-badge" alt="MCP Server" />
 </p>
 
@@ -111,6 +111,29 @@ uv run python src/brieflocal/quantize.py --model Qwen/Qwen2.5-1.5B-Instruct --bi
 
 ---
 
+<h2 id="qlora-finetuning">Custom QLoRA Fine-Tuning & Retraining (Google Colab + Apple MLX)</h2>
+
+<p>
+  <a href="https://colab.research.google.com/github/kartikpathak100/brieflocal/blob/main/notebooks/brieflocal_colab_finetune.ipynb">
+    <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab" />
+  </a>
+</p>
+
+Train and retrain **Qwen 2.5 3B / 7B Instruct** on BriefLocal's grounded 2-pass meeting extraction & plain-prose TL;DR dataset (`training_data/`) on free **Google Colab T4/L4/A100 GPUs** or locally on **Apple Silicon MLX**, then deploy as `qwen2.5-3b-brieflocal-4bit`:
+
+- **Dataset (`training_data/`):** `30` domain scenarios across `10` tracks + `2` real-world benchmark transcripts → **`64` validated Pass-1 JSON / Pass-2 TL;DR chat examples** (`48` train / `8` valid / `8` held-out test), plus a **`68`-example `v2` hard-negative split** (`training_data/v2/train.jsonl`) targeting pace-note exclusion, raw-dict prevention, and root-cause vs. partial-workaround separation.
+- **Measured Base `Qwen 2.5 3B (4-bit)` Baseline (`benchmarks` via `eval_harness.py`):** `88.75%` composite score (`100.0%` JSON valid · `100.0%` zero dict leaks · `100.0%` zero duplicate sections · `75.0%` root-cause recall · `58.3%` owner accuracy · `7.55s` avg latency · `2317.78 MB` peak RAM on M2) — targeted directly by Round-1 (`v1`) and Round-2 (`v2`) QLoRA fine-tuning.
+- **Google Colab Cloud GPU Workflow ([`notebooks/brieflocal_colab_finetune.ipynb`](notebooks/brieflocal_colab_finetune.ipynb)):** Auto-detects Colab VRAM (`T4` 16 GB → `Qwen2.5-3B-Instruct`, `L4`/`A100` 22 GB+ → `Qwen2.5-7B-Instruct`), runs Round-1 QLoRA + Round-2 hard-negative retraining with `peft`/`trl`/`bitsandbytes`, saves checkpoints to Google Drive, and converts back to 4-bit Apple MLX (`qwen2.5-3b-brieflocal-4bit`):
+
+```bash
+# Convert Colab-merged HF checkpoint into 4-bit Apple MLX for BriefLocal Model Hub:
+uv run python -m mlx_lm convert \
+  --hf-path /path/to/qwen2.5-brieflocal-merged \
+  --mlx-path models/qwen2.5-3b-brieflocal-4bit -q --q-bits 4 --q-group-size 64
+```
+
+---
+
 <h2 id="quickstart">Quickstart (Apple Silicon macOS)</h2>
 
 ```bash
@@ -124,7 +147,7 @@ uv run python src/brieflocal/quantize.py
 # 2. Cache INT8 Whisper tiny.en weights locally (one-time)
 uv run python -c "from pathlib import Path; from brieflocal.stt_engine import download_model; download_model('tiny.en', Path('models'))"
 
-# 3. Run the 88-test verification suite
+# 3. Run the 93-test verification suite
 uv run pytest -v
 
 # 4. Launch BriefLocal Studio (native window or loopback browser)
@@ -166,6 +189,8 @@ brieflocal/
 │       ├── stt_engine.py            # Offline INT8 faster-whisper + Silero VAD
 │       ├── model_registry.py        # Built-in & custom HF model catalog + RAM fit
 │       ├── quantize.py              # MLX 4-bit/8-bit quantizer & benchmark suite
+│       ├── trainer.py               # Grounded JSONL dataset builder & MLX QLoRA trainer
+│       ├── eval_harness.py          # Held-out 2-pass evaluation harness (Base/v1/v2)
 │       ├── pipeline.py              # 2-pass turn-chunked summarizer & grounding check
 │       ├── llm_engine.py            # Thread-safe MLX inference & 6 meeting workflows
 │       ├── hardware.py              # Per-device RAM/CPU/battery auto-tuner
@@ -175,8 +200,10 @@ brieflocal/
 │       ├── mcp_server.py            # Read-only stdio MCP server
 │       ├── storage.py               # Local SQLite prefs & brief store (0600 perms)
 │       └── ui.py                    # Gemini-inspired 3-tier responsive Flet UI
+├── notebooks/                       # Google Colab T4/L4/A100 QLoRA fine-tuning notebook
+├── training_data/                   # Grounded Pass-1/Pass-2 JSONL splits (v1 + v2)
 ├── benchmarks/                      # Real M2 quantization JSON + Markdown reports
-├── tests/                           # 88 automated tests (unit, edge-case, MLX, STT)
+├── tests/                           # 93 automated tests (unit, edge-case, QLoRA, MLX, STT)
 ├── STRATEGY.md                      # Competitive analysis & roadmap
 ├── PRIVACY.md & TERMS.md            # Local privacy guarantees & AI disclaimers
 └── THIRD_PARTY_NOTICES.md           # Apache-2.0, MIT, BSD-3, MPL-2.0 disclosures

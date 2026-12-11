@@ -1,0 +1,150 @@
+[
+  {
+    "domain": "Engineering",
+    "title": "A/B Experiment B-412 Kill Switch for Semantic Search Ranking",
+    "transcript": "Meera: Let's keep this triage tight—everyone grab water after we wrap, we only have ten minutes before the sprint sync.\nNeha: Experiment B-412, the semantic query rewrite test, has tanked search checkout conversion by 2.1% across 45,000 daily sessions since Tuesday.\nMarcus: Here is why: Variant B fires an extra 620 ms vector lookup on every keystroke and throws HTTP 504 timeouts on 6.4% of multi-word queries whenever catalog size exceeds 120,000 SKUs.\nAarav: Earlier today I bumped the search gateway timeout from 800 ms to 1500 ms to stop the errors, which cut 504s down to 2.9%.\nMarcus: That timeout bump is just masking the issue—p95 page load jumped past 2.4 seconds, so users are still abandoning their carts.\nNeha: What if we dial B-412 traffic down from 50% to 10% instead of killing it completely, just to gather more error traces?\nMeera: No, do NOT keep 10% of live shoppers on a broken variant overnight—it's still bleeding revenue.\nMarcus: Agreed, and no, toggling the B-412 kill switch will NOT corrupt the baseline control cohort metrics in our warehouse.\nMeera: Decision is final: kill experiment B-412 now, revert the timeout workaround, and revisit semantic rewrite after we build offline batch indexing next sprint.\nMarcus: On it. I'll trigger the B-412 kill switch in the experimentation console and verify p95 latency drops below 400 ms within 15 minutes.\nAarav: I'll revert the search gateway timeout from 1500 ms back to 800 ms before 6 PM.\nNeha: And I'll share the post-mortem conversion impact summary with product leadership on Friday morning.",
+    "grounded": {
+      "root_causes": [
+        "Variant B of experiment B-412 adds a 620 ms vector lookup per keystroke and returns HTTP 504 timeouts on 6.4% of multi-word queries when catalog size exceeds 120,000 SKUs, dropping checkout conversion by 2.1% across 45,000 daily sessions."
+      ],
+      "partial_workarounds": [
+        "Raising the search gateway timeout from 800 ms to 1500 ms lowered HTTP 504 errors from 6.4% to 2.9% but pushed p95 page load above 2.4 seconds.",
+        "Rejected proposal to throttle experiment B-412 traffic down from 50% to 10% overnight."
+      ],
+      "final_decisions": [
+        "Trigger the experiment B-412 kill switch immediately to route 100% of search traffic back to control.",
+        "Revert the temporary 1500 ms search gateway timeout back to 800 ms and reject keeping 10% experiment traffic overnight.",
+        "Defer semantic query rewrite until offline batch indexing is implemented next sprint."
+      ],
+      "action_items": [
+        {
+          "owner": "Marcus",
+          "task": "Activate the B-412 kill switch in the experimentation console and verify p95 latency drops below 400 ms.",
+          "deadline": "within 15 minutes"
+        },
+        {
+          "owner": "Aarav",
+          "task": "Revert the search gateway timeout from 1500 ms back to 800 ms.",
+          "deadline": "before 6 PM"
+        },
+        {
+          "owner": "Neha",
+          "task": "Share the post-mortem conversion impact summary with product leadership.",
+          "deadline": "Friday morning"
+        }
+      ]
+    },
+    "tldr": "Experiment B-412 caused 620 ms per-keystroke vector lookups and 6.4% HTTP 504 timeouts on catalogs over 120,000 SKUs, cutting conversion by 2.1% across 45,000 daily sessions. The team opted to trigger the kill switch within 15 minutes, revert the 1500 ms timeout before 6 PM, and publish the post-mortem on Friday morning."
+  },
+  {
+    "domain": "Engineering",
+    "title": "CI Secrets Leak Remediation and SOC2 Audit Unblock",
+    "transcript": "Priya: Grab water if you need it, we're starting in one minute and need a clean plan for the auditors.\nElena: Our SOC2 Type II auditor just flagged a blocker: Gitleaks caught 3 active AWS IAM access keys printed in plain text inside 14 GitHub Actions build logs from last week.\nKabir: How did plain-text keys end up in CI stdout?\nAarav: Our Terraform wrapper script ran env | sort during debug mode on failed PR builds, dumping AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY across 14 workflow runs.\nKabir: I already deleted the latest workflow log manually, though the 13 older run logs and S3 artifact caches still contain the exposed credentials, and deleting logs alone doesn't revoke the keys.\nPriya: Should we pause all CI deployments across the org until the SOC2 audit closes next Friday?\nElena: No, do NOT freeze org-wide CI deployments—our payments release goes out tomorrow, and pausing pipelines isn't needed if we rotate the keys and block secrets at pre-commit.\nAarav: Right. I'll immediately revoke all 3 exposed IAM keys, rotate to short-lived OIDC federation tokens, and purge the remaining 13 workflow logs and artifacts before 6 PM today.\nKabir: I'll remove env | sort from the Terraform wrapper and enable blocking Gitleaks secret scanning on every PR and CI runner by Friday night.\nElena: And I'll attach the key revocation timestamps and Gitleaks enforcement proof to the SOC2 evidence portal tomorrow morning so the auditor clears the blocker.",
+    "grounded": {
+      "root_causes": [
+        "A Terraform wrapper script ran env | sort in debug mode on failed PR builds, printing 3 active AWS IAM access key pairs in plain text across 14 GitHub Actions build logs and S3 artifact caches, triggering a SOC2 Type II audit blocker."
+      ],
+      "partial_workarounds": [
+        "Manually deleting only the latest workflow log left 13 older GitHub Actions run logs and S3 artifact caches exposed without revoking the compromised IAM keys.",
+        "Pausing all org-wide CI deployments until next Friday was rejected because a payments release ships tomorrow."
+      ],
+      "final_decisions": [
+        "Keep org-wide CI deployments active rather than freezing pipelines until the SOC2 audit closes.",
+        "Revoke the 3 exposed AWS IAM keys, migrate to short-lived OIDC federation tokens, and purge all remaining leaked workflow logs and S3 artifact caches.",
+        "Enforce blocking Gitleaks secret scanning across all pull requests and CI runners and submit remediation proof to the SOC2 auditor."
+      ],
+      "action_items": [
+        {
+          "owner": "Aarav",
+          "task": "Revoke all 3 exposed AWS IAM keys, rotate to short-lived OIDC federation tokens, and purge the remaining 13 workflow logs and S3 artifact caches",
+          "deadline": "before 6 PM today"
+        },
+        {
+          "owner": "Kabir",
+          "task": "Remove env | sort from the Terraform wrapper script and enable blocking Gitleaks secret scanning on every PR and CI runner",
+          "deadline": "by Friday night"
+        },
+        {
+          "owner": "Elena",
+          "task": "Attach the key revocation timestamps and Gitleaks enforcement proof to the SOC2 evidence portal",
+          "deadline": "tomorrow morning"
+        }
+      ]
+    },
+    "tldr": "A Terraform debug script running env | sort leaked 3 active AWS IAM keys across 14 GitHub Actions logs, creating a SOC2 Type II audit blocker. The team rejected freezing org-wide CI deployments and decided to revoke the keys and purge logs before 6 PM today, upload SOC2 evidence tomorrow morning, and enable blocking Gitleaks scans by Friday night."
+  },
+  {
+    "domain": "Engineering",
+    "title": "Malformed POS Timestamps and Kafka Quarantine Topic Overflow",
+    "transcript": "Priya: Mute Slack pings everyone, and grab water after we wrap—we only have ten minutes before standup.\nMeera: Our Kafka quarantine topic hit its 10 GB retention ceiling overnight after 184,500 POS event rows failed strict TIMESTAMP_NTZ parsing.\nKabir: I temporarily paused the quarantine consumer so it wouldn't crash downstream workers, and we could default bad timestamps to CURRENT_TIMESTAMP() or drop them to drain the backlog.\nPriya: Pausing the consumer just hid the lag, and defaulting to CURRENT_TIMESTAMP() or dropping rows corrupts billing audits. What formats are actually failing?\nMeera: Two European POS clusters started sending DD/MM/YYYY HH:mm:ss strings and 13-digit millisecond epochs with no timezone offset instead of ISO-8601 UTC.\nMarcus: Should we just turn off strict timestamp parsing across all regions so those 184,500 rows ingest cleanly?\nPriya: No, do NOT disable strict timestamp parsing globally—turning it off will silently break billing reconciliation.\nKabir: Understood. I'll deploy a two-format timestamp normalizer in the Flink preprocessor before 6 PM today so those two patterns convert cleanly to ISO-8601 UTC before validation.\nMarcus: Once that's live, I'll replay the 184,500 quarantined rows from the dead-letter topic Friday night.\nMeera: And I'll migrate quarantine overflow storage from the 10 GB Kafka topic to an S3 quarantine bucket with a 30-day retention rule.",
+    "grounded": {
+      "root_causes": [
+        "Two European POS clusters emitted DD/MM/YYYY HH:mm:ss strings and 13-digit millisecond epochs without timezone offsets instead of ISO-8601 UTC strings, failing the strict TIMESTAMP_NTZ parser on 184,500 rows and overflowing the 10 GB Kafka quarantine topic."
+      ],
+      "partial_workarounds": [
+        "Dropping unparseable timestamp rows or substituting CURRENT_TIMESTAMP() silently corrupts event ordering and billing audits.",
+        "Pausing the dead-letter quarantine consumer temporarily only shifts backpressure onto upstream partitions."
+      ],
+      "final_decisions": [
+        "Keep strict TIMESTAMP_NTZ validation enabled across all ingestion tenants.",
+        "Reject dropping malformed timestamp rows or defaulting them to CURRENT_TIMESTAMP().",
+        "Deploy a Flink pre-validation normalizer for the two European POS timestamp formats, replay the 184,500 quarantined records, and move quarantine overflow storage to S3 with 30-day retention."
+      ],
+      "action_items": [
+        {
+          "owner": "Kabir",
+          "task": "Deploy a two-format timestamp normalizer in the Flink preprocessor for DD/MM/YYYY strings and offsetless 13-digit millisecond epochs",
+          "deadline": "before 6 PM today"
+        },
+        {
+          "owner": "Marcus",
+          "task": "Replay the 184,500 quarantined rows from the dead-letter topic after the normalizer is live",
+          "deadline": "Friday night"
+        },
+        {
+          "owner": "Meera",
+          "task": "Migrate quarantine overflow storage from the 10 GB Kafka topic to an S3 quarantine bucket with a 30-day retention rule",
+          "deadline": "none"
+        }
+      ]
+    },
+    "tldr": "Two European POS clusters emitted non-ISO timestamps and offsetless millisecond epochs, failing strict parsing on 184,500 rows and overflowing the 10 GB Kafka quarantine topic. The team refused to disable strict timestamp validation and decided to deploy a two-format normalizer before 6 PM today, replay the quarantined rows Friday night, and offload overflow storage to S3."
+  },
+  {
+    "domain": "Engineering",
+    "title": "SQLite WAL Contention Between Offline Sync and CoreML Indexing",
+    "transcript": "Elena: Keep cameras off if your Wi-Fi is spotty, we only have ten minutes before the design review.\nMarcus: Users on airplane mode are seeing offline sync stall indefinitely and 28% overnight battery drain after reconnecting.\nMarcus: My temporary workaround raised the BGProcessingTask window and skipped delta sync retries whenever the queue passed 500 records, which stopped UI freezes but left 1,400 notes unsynced and kept waking the CPU every 12 minutes.\nAarav: Why not disable offline vector indexing in low-power mode and wipe the local embedding cache on launch if the queue gets stuck?\nPriya: No, do NOT wipe the local embedding cache on launch; re-embedding 18,000 notes burns 31% battery and breaks offline semantic search, and raising the BGProcessingTask timeout won't cure a lock deadlock.\nPriya: Logs show SQLITE_BUSY error code 5 contention: the sync worker locks the database for 4,200 rows at once while our CoreML MiniLM indexer triggers WAL checkpoints every 50 inserts, aborting BGProcessingTask at 180 seconds and looping retries every 12 minutes.\nElena: Got it. So we preserve the local embedding cache and drop that 500-record skip workaround.\nPriya: Exactly. I will serialize SQLite writes through one actor in 200-row chunks with wal_autocheckpoint at 1000 and pause new CoreML embedding batches during low-power mode before 11 AM tomorrow.\nMarcus: I'll remove the 500-record skip workaround and log SQLITE_BUSY retry counts Friday night.\nAarav: Sounds good, I will run the overnight offline-to-online sync test with 18,000 notes once both PRs land.",
+    "grounded": {
+      "root_causes": [
+        "SQLITE_BUSY error code 5 lock contention occurred because the sync worker locked the database across 4,200 rows while the CoreML MiniLM indexer triggered WAL checkpoints every 50 inserts, aborting BGProcessingTask at 180 seconds, looping retries every 12 minutes, and causing 28% overnight battery drain."
+      ],
+      "partial_workarounds": [
+        "Raising the BGProcessingTask window and skipping delta sync retries when the offline queue passed 500 records stopped foreground UI freezes, but left 1,400 notes unsynced and kept waking the CPU every 12 minutes.",
+        "Disabling offline vector indexing in low-power mode and wiping the local embedding cache on launch (rejected because re-embedding 18,000 notes burns 31% battery and breaks offline semantic search)."
+      ],
+      "final_decisions": [
+        "Preserve the local embedding cache and keep offline semantic search enabled rather than wiping the cache on launch.",
+        "Serialize SQLite writes through one actor in 200-row chunks with wal_autocheckpoint set to 1000 and pause new CoreML embedding batches during low-power mode.",
+        "Remove the 500-record delta sync retry skip workaround."
+      ],
+      "action_items": [
+        {
+          "owner": "Priya",
+          "task": "Serialize SQLite writes through a single actor in 200-row chunks with wal_autocheckpoint set to 1000 and pause new CoreML embedding batches during low-power mode.",
+          "deadline": "before 11 AM tomorrow"
+        },
+        {
+          "owner": "Marcus",
+          "task": "Remove the 500-record delta sync skip workaround and log SQLITE_BUSY retry counts.",
+          "deadline": "Friday night"
+        },
+        {
+          "owner": "Aarav",
+          "task": "Run the overnight offline-to-online sync test with 18,000 cached notes once both PRs land.",
+          "deadline": "none"
+        }
+      ]
+    },
+    "tldr": "SQLite error code 5 lock contention between 4,200-row sync transactions and CoreML WAL checkpoints every 50 inserts caused 180-second background task aborts, offline sync stalls, and 28% overnight battery drain. The team rejected wiping the 18,000-note embedding cache and decided to serialize 200-row SQLite writes before 11 AM tomorrow while removing the delta-sync skip workaround Friday night."
+  }
+]
