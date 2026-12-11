@@ -1,0 +1,409 @@
+"""On-device MLX inference engine and prompt engineering for BriefLocal."""
+
+from __future__ import annotations
+
+import gc
+import json
+import os
+import re
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+# Enforce strict offline runtime behavior for Hugging Face / Transformers tokenizers
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+
+_MLX_LOCK = threading.Lock()
+MAX_INPUT_CHARS = 8000
+
+
+@dataclass(frozen=True)
+class WorkflowMode:
+    """Distillation workflow calibrated for 4-bit / 8-bit small instruction LLMs."""
+
+    id: str
+    name: str
+    short_label: str
+    pro_only: bool
+    description: str
+    system_prompt: str
+    output_instruction: str
+
+
+WORKFLOW_MODES: dict[str, WorkflowMode] = {
+    "executive_recap": WorkflowMode(
+        id="executive_recap",
+        name="Executive Recap (TL;DR + Decisions)",
+        short_label="Exec Recap",
+        pro_only=False,
+        description="Turn raw, messy meeting notes into a crisp 3-bullet TL;DR and Key Decisions.",
+        system_prompt=(
+            "You are BriefLocal, a concise executive assistant. "
+            "Use ONLY facts inside <notes>. Never repeat a bullet across sections."
+        ),
+        output_instruction=(
+            "Summarize <notes> using this exact Markdown structure (do not duplicate bullets):\n"
+            "### TL;DR\n"
+            "- (3 short high-level summary bullets)\n\n"
+            "### Key Decisions & Blockers\n"
+            "- (2-3 concrete decisions or blockers with owners/dates)"
+        ),
+    ),
+    "action_items": WorkflowMode(
+        id="action_items",
+        name="Action Items Extractor",
+        short_label="Action Items",
+        pro_only=False,
+        description="Extract owner, deliverable, and deadline/priority into a clean checklist.",
+        system_prompt=(
+            "You extract concrete action items strictly from <notes>. Do not invent tasks."
+        ),
+        output_instruction=(
+            "List every action item from <notes> once using this exact format:\n"
+            "- [ ] **Owner:** Task (Deadline / Status)"
+        ),
+    ),
+    "follow_up_email": WorkflowMode(
+        id="follow_up_email",
+        name="Confidential Follow-Up Email",
+        short_label="Follow-Up Email",
+        pro_only=False,
+        description="Draft a concise, high-clarity US-business follow-up email from raw notes.",
+        system_prompt=(
+            "You write concise, polite US business follow-up emails strictly from <notes>."
+        ),
+        output_instruction=(
+            "Draft a ready-to-send follow-up email from <notes> with:\n"
+            "**Subject:** (clear subject line)\n\n"
+            "(Short greeting, 3-4 crisp status/next-step bullets, and brief sign-off)"
+        ),
+    ),
+    "tone_polisher": WorkflowMode(
+        id="tone_polisher",
+        name="Executive Tone Polisher",
+        short_label="Tone Polisher",
+        pro_only=False,
+        description="Convert blunt or rambling brain-dumps into calm, decisive executive prose.",
+        system_prompt=(
+            "You rewrite rough drafts inside <notes> into calm, clear executive prose "
+            "while preserving every factual metric, name, and date."
+        ),
+        output_instruction=(
+            "Rewrite <notes> into clear, diplomatic, scannable executive prose (under 130 words)."
+        ),
+    ),
+    "meeting_minutes": WorkflowMode(
+        id="meeting_minutes",
+        name="Meeting Minutes",
+        short_label="Minutes",
+        pro_only=False,
+        description="Clean minutes from a spoken transcript: topics, decisions, next steps.",
+        system_prompt=(
+            "You turn noisy speech transcripts inside <notes> into clean minutes. Ignore filler words "
+            "(um, uh, like). Use only facts in <notes>; never invent names or numbers."
+        ),
+        output_instruction=(
+            "Write minutes with this exact structure, each bullet once:\n"
+            "### Topics Discussed\n- ...\n\n### Decisions Made\n- ...\n\n### Next Steps\n- Owner: task (date)"
+        ),
+    ),
+    "risk_radar": WorkflowMode(
+        id="risk_radar",
+        name="Risks & Open Questions",
+        short_label="Risk Radar",
+        pro_only=False,
+        description="Surface blockers, schedule risks and unresolved questions.",
+        system_prompt="You flag risks strictly from <notes>. Do not speculate beyond what was said.",
+        output_instruction=(
+            "Use this exact structure:\n### Blockers\n- ...\n\n### Schedule / Scope Risks\n- ...\n\n"
+            "### Open Questions\n- ..."
+        ),
+    ),
+}
+
+
+SAMPLE_NOTES: dict[str, dict[str, str]] = {
+    "product_sync": {
+        "title": "Q3 API Launch Sync",
+        "mode_id": "executive_recap",
+        "text": (
+            "Q3 Enterprise API Sync - Oct 14\n"
+            "- Priya tested auth gateway under 12k RPS: 0 errors, p99 latency 18ms. Ready for Tuesday deploy.\n"
+            "- Legal (Devon) blocked Acme Corp rollout until SOC2 Type II addendum is countersigned by Friday.\n"
+            "- Marcus proposed dropping legacy CSV batch importer from v1.0 so mobile team saves 2 weeks.\n"
+            "- Sarah will ship updated enterprise pricing FAQ by Thursday 3pm EST.\n"
+            "- Budget note: keep cloud inference cost at $0 by running client summaries locally."
+        ),
+    },
+    "client_escalation": {
+        "title": "Client Escalation Draft",
+        "mode_id": "follow_up_email",
+        "text": (
+            "Need to reply to Northstar Logistics VP Ops:\n"
+            "- Their webhook retry storm happened because they disabled idempotency keys in staging.\n"
+            "- Our team patched rate-limit bursts within 22 mins, zero data lost.\n"
+            "- Alex will pair with their lead engineer tomorrow 10am CT to re-enable idempotency headers.\n"
+            "- Keep tone calm, accountable, and propose Friday post-mortem."
+        ),
+    },
+}
+
+
+@dataclass
+class InferenceResult:
+    """Result and hardware telemetry from a local LLM distillation run."""
+
+    mode_id: str
+    output_text: str
+    model_label: str
+    quant_bits: int
+    backend: str  # "mlx-local", "fallback", or "vault"
+    latency_sec: float
+    output_tokens: int
+    tokens_per_sec: float
+    peak_memory_mb: float
+    truncated_input: bool = False
+
+
+def load_benchmark_report(benchmarks_dir: Path | None = None) -> dict[str, Any] | None:
+    """Read benchmarks/quantization_report.json safely, returning None unless a valid dict."""
+    base = Path(benchmarks_dir) if benchmarks_dir else Path(__file__).resolve().parents[2] / "benchmarks"
+    report_path = base / "quantization_report.json"
+    if not report_path.exists():
+        return None
+    try:
+        parsed = json.loads(report_path.read_text(encoding="utf-8"))
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        return None
+
+
+def _deterministic_fallback(text: str, mode_id: str) -> str:
+    """Pure-Python fallback used only if quantized weights or Metal GPU are unavailable."""
+    lines: list[str] = []
+    for raw_line in text.splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        cleaned = re.sub(r"^(?:[-*•]+|\d+[.)])\s+", "", stripped).strip()
+        if cleaned and not re.fullmatch(r"[-*•_=\s]+", cleaned):
+            lines.append(cleaned)
+    bullets = lines[:5] if lines else [text.strip()]
+
+    if mode_id == "action_items":
+        return "\n".join(f"- [ ] **Team:** {b}" for b in bullets)
+    if mode_id == "follow_up_email":
+        body = "\n".join(f"- {b}" for b in bullets[:4])
+        return (
+            "**Subject:** Quick follow-up & next steps\n\n"
+            "Hi team,\n\n"
+            "Thanks for the sync. Here are the key takeaways and immediate next steps:\n"
+            f"{body}\n\n"
+            "Please let me know if anything needs adjustment.\n\nBest,"
+        )
+    if mode_id == "tone_polisher":
+        return " ".join(bullets[:4])
+
+    tldr = "\n".join(f"- {b}" for b in bullets[:3])
+    decisions = "\n".join(f"- {b}" for b in bullets[3:5]) or "- Confirm owners and deadlines."
+    return f"### TL;DR\n{tldr}\n\n### Key Decisions & Blockers\n{decisions}"
+
+
+def _bound_input_text(text: str, limit: int = MAX_INPUT_CHARS) -> tuple[str, bool]:
+    """Bound oversized transcripts (head + tail) to protect 0.5B context & 16GB unified RAM."""
+    if len(text) <= limit:
+        return text, False
+    head = int(limit * 0.65)
+    tail = limit - head
+    bounded = f"{text[:head].rstrip()}\n...[middle truncated for 0.5B local context window]...\n{text[-tail:].lstrip()}"
+    return bounded, True
+
+
+class LocalLLMEngine:
+    """Thread-safe manager for locally quantized 4-bit / 8-bit MLX Qwen2.5-0.5B inference."""
+
+    def __init__(self, models_dir: Path | None = None) -> None:
+        root = Path(__file__).resolve().parents[2]
+        self.models_dir = Path(models_dir) if models_dir else root / "models"
+        self._loaded_variant: str | None = None
+        self._model: Any = None
+        self._tokenizer: Any = None
+
+    def model_path_for(self, variant: str) -> Path:
+        """Return local directory for '4bit' or '8bit' quantized weights."""
+        if variant == "8bit":
+            return self.models_dir / "qwen2.5-0.5b-8bit"
+        return self.models_dir / "qwen2.5-0.5b-4bit"
+
+    def available_variants(self) -> list[str]:
+        """List locally quantized variants ready on disk."""
+        ready: list[str] = []
+        for variant in ("4bit", "8bit"):
+            if (self.model_path_for(variant) / "config.json").exists():
+                ready.append(variant)
+        return ready
+
+    @staticmethod
+    def build_prompt_messages(text: str, mode_id: str) -> list[dict[str, str]]:
+        """Construct XML-sandboxed messages with post-notes output anchor for 0.5B fidelity."""
+        mode = WORKFLOW_MODES.get(mode_id, WORKFLOW_MODES["executive_recap"])
+        user_body = f"<notes>\n{text.strip()}\n</notes>\n\n{mode.output_instruction}"
+        return [
+            {"role": "system", "content": mode.system_prompt},
+            {"role": "user", "content": user_body},
+        ]
+
+    def _ensure_loaded_locked(self, variant: str) -> tuple[Any, Any]:
+        model_dir = self.model_path_for(variant)
+        if not (model_dir / "config.json").exists():
+            raise FileNotFoundError(f"Quantized model not found at {model_dir}")
+
+        if self._loaded_variant == variant and self._model is not None and self._tokenizer is not None:
+            return self._model, self._tokenizer
+
+        self._model = None
+        self._tokenizer = None
+        self._loaded_variant = None
+        gc.collect()
+
+        import mlx.core as mx
+        from mlx_lm import load
+
+        mx.clear_cache()
+        model, tokenizer = load(
+            str(model_dir),
+            tokenizer_config={"local_files_only": True},
+        )
+        self._model = model
+        self._tokenizer = tokenizer
+        self._loaded_variant = variant
+        return model, tokenizer
+
+    def complete(
+        self,
+        user_prompt: str,
+        system: str = "You are a precise assistant. Use only the provided context.",
+        variant: str = "4bit",
+        max_tokens: int = 300,
+        temperature: float = 0.0,
+        prefill: str = "",
+    ) -> str:
+        """Raw local completion (used for Q&A and JSON extraction). `prefill` seeds the answer."""
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": user_prompt}]
+        with _MLX_LOCK:
+            model, tokenizer = self._ensure_loaded_locked(variant)
+            from mlx_lm import generate
+            from mlx_lm.sample_utils import make_logits_processors, make_sampler
+
+            prompt = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True) + prefill
+            out = generate(
+                model, tokenizer, prompt=prompt, max_tokens=int(max_tokens),
+                sampler=make_sampler(temp=max(0.0, float(temperature))),
+                logits_processors=make_logits_processors(repetition_penalty=1.1, repetition_context_size=64),
+                verbose=False,
+            )
+        return prefill + out
+
+    def run(
+        self,
+        text: str,
+        mode_id: str = "executive_recap",
+        variant: str = "4bit",
+        max_tokens: int = 220,
+        temperature: float = 0.25,
+        allow_fallback: bool = True,
+    ) -> InferenceResult:
+        """Run thread-safe on-device quantized LLM distillation with Metal telemetry."""
+        clean_text = text.strip()
+        bits = 8 if variant == "8bit" else 4
+        if not clean_text:
+            return InferenceResult(
+                mode_id=mode_id,
+                output_text="Paste meeting notes or load a sample first.",
+                model_label=f"Qwen2.5-0.5B ({bits}-bit MLX)",
+                quant_bits=bits,
+                backend="fallback",
+                latency_sec=0.0,
+                output_tokens=0,
+                tokens_per_sec=0.0,
+                peak_memory_mb=0.0,
+            )
+
+        bounded_text, was_truncated = _bound_input_text(clean_text)
+        messages = self.build_prompt_messages(bounded_text, mode_id)
+
+        try:
+            with _MLX_LOCK:
+                model, tokenizer = self._ensure_loaded_locked(variant)
+                import mlx.core as mx
+                from mlx_lm import generate
+                from mlx_lm.sample_utils import make_logits_processors, make_sampler
+
+                prompt = (
+                    tokenizer.apply_chat_template(
+                        messages,
+                        tokenize=False,
+                        add_generation_prompt=True,
+                    )
+                    if hasattr(tokenizer, "apply_chat_template")
+                    else messages[1]["content"]
+                )
+                sampler = make_sampler(temp=max(0.0, float(temperature)))
+                logits_processors = make_logits_processors(
+                    repetition_penalty=1.15,
+                    repetition_context_size=64,
+                )
+
+                mx.reset_peak_memory()
+                t0 = time.perf_counter()
+                output = generate(
+                    model,
+                    tokenizer,
+                    prompt=prompt,
+                    max_tokens=int(max_tokens),
+                    sampler=sampler,
+                    logits_processors=logits_processors,
+                    verbose=False,
+                )
+                elapsed = max(0.001, time.perf_counter() - t0)
+                out_tokens = len(tokenizer.encode(output))
+                tps = round(out_tokens / elapsed, 2)
+                peak_mb = round(mx.get_peak_memory() / (1024 * 1024), 2)
+                if was_truncated or out_tokens > 256:
+                    mx.clear_cache()
+
+            return InferenceResult(
+                mode_id=mode_id,
+                output_text=output.strip(),
+                model_label=f"Qwen2.5-0.5B ({bits}-bit MLX)",
+                quant_bits=bits,
+                backend="mlx-local",
+                latency_sec=round(elapsed, 2),
+                output_tokens=out_tokens,
+                tokens_per_sec=tps,
+                peak_memory_mb=peak_mb,
+                truncated_input=was_truncated,
+            )
+        except Exception as exc:
+            if not allow_fallback:
+                raise RuntimeError(f"MLX local inference failed: {exc}") from exc
+            t0 = time.perf_counter()
+            fallback_text = _deterministic_fallback(bounded_text, mode_id)
+            elapsed = max(0.001, time.perf_counter() - t0)
+            approx_tokens = max(1, len(fallback_text.split()))
+            return InferenceResult(
+                mode_id=mode_id,
+                output_text=fallback_text,
+                model_label=f"Rule-Based Fallback ({bits}-bit MLX unavailable)",
+                quant_bits=bits,
+                backend="fallback",
+                latency_sec=round(elapsed, 3),
+                output_tokens=approx_tokens,
+                tokens_per_sec=round(approx_tokens / elapsed, 1),
+                peak_memory_mb=0.0,
+                truncated_input=was_truncated,
+            )

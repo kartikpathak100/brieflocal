@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+models/
+src/brieflocal/native/mic_recorder
+*.db
+*.db-shm
+*.db-wal
+.DS_Store
+build/
+dist/

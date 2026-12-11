@@ -1,0 +1,31 @@
+[project]
+name = "brieflocal"
+version = "0.1.0"
+description = "100% Offline, NDA-Safe Meeting & Notes Distiller powered by locally quantized Apple MLX Qwen2.5-0.5B."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "faster-whisper>=1.1.0",
+    "flet>=1.1.4",
+    "flet-cli>=1.1.4",
+    "flet-web>=1.1.4",
+    "mlx-lm>=0.20.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.flet]
+org = "com.ascent.brieflocal"
+product = "BriefLocal"
+company = "Ascent"
+copyright = "Copyright (c) 2026 Kartik Pathak (Ascent)"
+
+[tool.flet.app]
+path = "src"
