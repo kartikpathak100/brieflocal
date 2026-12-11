@@ -10,7 +10,7 @@ Native CoreAudio Voice Capture · INT8 Faster-Whisper (`19.0×` RT) · 4-bit/8-b
   <img src="https://img.shields.io/badge/License-Apache--2.0-6366F1?style=for-the-badge" alt="Apache-2.0 License" />
   <img src="https://img.shields.io/badge/Apple_Silicon-MLX_4--bit%20%2F%208--bit-34D399?style=for-the-badge&logo=apple&logoColor=white" alt="Apple Silicon MLX" />
   <img src="https://img.shields.io/badge/Whisper_STT-INT8_CTranslate2-38D5F2?style=for-the-badge" alt="INT8 Whisper" />
-  <img src="https://img.shields.io/badge/Tests-84_Passed-81C995?style=for-the-badge" alt="84 Tests Passed" />
+  <img src="https://img.shields.io/badge/Tests-88_Passed-81C995?style=for-the-badge" alt="88 Tests Passed" />
   <img src="https://img.shields.io/badge/MCP-Ready-9B72CB?style=for-the-badge" alt="MCP Server" />
 </p>
 
@@ -124,7 +124,7 @@ uv run python src/brieflocal/quantize.py
 # 2. Cache INT8 Whisper tiny.en weights locally (one-time)
 uv run python -c "from pathlib import Path; from brieflocal.stt_engine import download_model; download_model('tiny.en', Path('models'))"
 
-# 3. Run the 84-test verification suite
+# 3. Run the 88-test verification suite
 uv run pytest -v
 
 # 4. Launch BriefLocal Studio (native window or loopback browser)
@@ -176,7 +176,7 @@ brieflocal/
 │       ├── storage.py               # Local SQLite prefs & brief store (0600 perms)
 │       └── ui.py                    # Gemini-inspired 3-tier responsive Flet UI
 ├── benchmarks/                      # Real M2 quantization JSON + Markdown reports
-├── tests/                           # 84 automated tests (unit, edge-case, MLX, STT)
+├── tests/                           # 88 automated tests (unit, edge-case, MLX, STT)
 ├── STRATEGY.md                      # Competitive analysis & roadmap
 ├── PRIVACY.md & TERMS.md            # Local privacy guarantees & AI disclaimers
 └── THIRD_PARTY_NOTICES.md           # Apache-2.0, MIT, BSD-3, MPL-2.0 disclosures

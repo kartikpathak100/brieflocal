@@ -6,6 +6,7 @@ import json
 
 from brieflocal.pipeline import (
     GroundingReport,
+    _fallback_extract_chunk,
     count_speaker_turns,
     extract_speakers,
     ground_check,
@@ -285,3 +286,155 @@ def test_pass1_json_trailing_comma_repair_and_empty_transcript() -> None:
     assert "### TL;DR" in brief
     assert report.chunks_processed == 1
     assert grounded["action_items"] == []
+
+
+def test_render_grounded_brief_strips_duplicate_sections_from_tldr() -> None:
+    grounded = {
+        "root_causes": ["CSV import timed out after ~12 minutes at ~42,000 rows due to malformed created_at dates."],
+        "partial_workarounds": [],
+        "final_decisions": ["Switch parser to log/coerce bad rows before 2:00 PM."],
+        "action_items": [{"owner": "Aarav", "task": "Push parser fix to staging", "deadline": "before 2:00 PM"}],
+    }
+
+    def noisy_tldr_llm(*args, **kwargs) -> str:
+        return (
+            "Malformed created_at dates timed out the CSV import at 42,000 rows. "
+            "Aarav will push the parser fix to staging before 2:00 PM.\n\n"
+            "### Root Blocker\n"
+            "- CSV import timed out.\n\n"
+            "### Key Decisions\n"
+            "- Coerce bad rows.\n\n"
+            "### Action Items\n"
+            "- [ ] **Aarav:** Duplicate bullet"
+        )
+
+    rendered = render_grounded_brief(grounded, complete_fn=noisy_tldr_llm)
+    assert rendered.count("### TL;DR") == 1
+    assert rendered.count("### Root Blocker") == 1
+    assert rendered.count("### Key Decisions") == 1
+    assert rendered.count("### Action Items") == 1
+    assert "Duplicate bullet" not in rendered
+
+
+def test_coerce_pass1_promotes_action_dicts_and_blocks_raw_dict_leaks() -> None:
+    malformed_json = json.dumps(
+        {
+            "root_causes": [{"cause": "Strict created_at date validation stalled CSV import at 42,000 rows."}],
+            "partial_workarounds": [],
+            "final_decisions": [
+                {"owner": "Aarav", "task": "Test parser fix on staging copy and push", "deadline": "before 2:00 PM"},
+                {"owner": "Neha", "task": ""},
+                "{'owner': 'Ghost', 'task': 'Should never appear'}",
+                "Use 1:30 PM cutoff to fall back to mock seed if staging fix slips.",
+            ],
+            "action_items": [
+                {"owner": "Rohan", "task": "", "deadline": "before 3:00 PM"},
+                {"owner": "Rohan", "task": "Double-check demo environment credentials", "deadline": "before 3:00 PM"},
+            ],
+        }
+    )
+    rec = pass1_extract_chunk(
+        "Aarav: I'll test on staging and push before 2 PM.",
+        lambda *a, **kw: malformed_json,
+    )
+    assert rec["root_causes"] == ["Strict created_at date validation stalled CSV import at 42,000 rows."]
+    assert rec["final_decisions"] == ["Use 1:30 PM cutoff to fall back to mock seed if staging fix slips."]
+    assert len(rec["action_items"]) == 2
+    assert rec["action_items"][0]["owner"] == "Rohan"
+    assert rec["action_items"][1]["owner"] == "Aarav"
+
+    rendered = render_grounded_brief(rec, complete_fn=None)
+    assert "{" not in rendered
+    assert "}" not in rendered
+    assert "{'owner'" not in rendered
+
+
+def test_ground_check_filters_housekeeping_pace_notes_and_normalizes_zero_minutes() -> None:
+    raw_transcript = (
+        "Neha: Keep this quick since the demo is at 4 PM.\n"
+        "Aarav: I'll push the parser fix to staging before 2 PM, with a 1 PM check.\n"
+        "Rohan: I'll verify demo credentials before 3 PM."
+    )
+    merged = {
+        "root_causes": [],
+        "partial_workarounds": [],
+        "final_decisions": [],
+        "action_items": [
+            {"owner": "Aarav", "task": "Keep this quick since the demo is at 4 PM", "deadline": "4:00 PM"},
+            {"owner": "Aarav", "task": "Push parser fix to staging", "deadline": "before 2:00 PM"},
+            {"owner": "Aarav", "task": "Mock seed cutoff check", "deadline": "1:30 PM"},
+            {"owner": "Rohan", "task": "Verify demo credentials", "deadline": "before 3:00 PM"},
+        ],
+    }
+    grounded, report = ground_check(merged, raw_transcript)
+    owners_tasks = [(a["owner"], a["task"], a["deadline"]) for a in grounded["action_items"]]
+    assert ("Aarav", "Keep this quick since the demo is at 4 PM", "4:00 PM") not in owners_tasks
+    assert ("Aarav", "Push parser fix to staging", "before 2:00 PM") in owners_tasks
+    assert ("Rohan", "Verify demo credentials", "before 3:00 PM") in owners_tasks
+    # 1:30 PM must NOT falsely match "1 PM" in raw_transcript
+    assert ("Aarav", "Mock seed cutoff check", "none") in owners_tasks
+    assert report.ungrounded_claims_dropped == 1
+    assert report.ungrounded_deadlines_cleared == 1
+
+
+def test_csv_timeout_transcript_end_to_end_and_fallback_root_blocker() -> None:
+    transcript = (
+        "Neha: Keep this quick since the demo is at 4 PM.\n"
+        "Aarav: The CSV import timed out after 12 minutes at 42,000 rows due to malformed created_at dates under strict validation.\n"
+        "Aarav: I will switch the parser to log and coerce bad rows, test on a staging copy, and push to staging before 2 PM, with a 1:30 PM fallback check to a mock seed.\n"
+        "Meera: I'll test the admin dashboard after Aarav pings me and prep demo talking points on quarantined bad rows.\n"
+        "Rohan: I'll double-check demo environment credentials after lunch and before 3 PM."
+    )
+
+    fallback = _fallback_extract_chunk(transcript)
+    assert any("timed out" in rc.lower() and "42,000" in rc for rc in fallback["root_causes"])
+    assert not any("keep this quick" in a["task"].lower() for a in fallback["action_items"])
+
+    def mock_complete(prompt: str, system: str = "", prefill: str = "", max_tokens: int = 400, temperature: float = 0.0) -> str:
+        if prefill.startswith('{"root_causes"'):
+            return json.dumps(
+                {
+                    "root_causes": [
+                        "CSV import timed out after 12 minutes at 42,000 rows due to malformed created_at dates under strict validation."
+                    ],
+                    "partial_workarounds": ["Fallback check to a mock seed at 1:30 PM if staging push slips."],
+                    "final_decisions": [
+                        "Switch parser to log and coerce bad rows; push to staging before 2:00 PM.",
+                    ],
+                    "action_items": [
+                        {
+                            "owner": "Aarav",
+                            "task": "Switch parser to log/coerce bad rows, test on staging copy, and push to staging",
+                            "deadline": "before 2:00 PM",
+                        },
+                        {
+                            "owner": "Meera",
+                            "task": "Test admin dashboard after Aarav pings her and prep demo talking points on quarantined bad rows",
+                            "deadline": "none",
+                        },
+                        {
+                            "owner": "Rohan",
+                            "task": "Double-check demo environment credentials after lunch",
+                            "deadline": "before 3:00 PM",
+                        },
+                    ],
+                }
+            )
+        return (
+            "Strict created_at validation timed out the CSV import after 12 minutes at 42,000 rows. "
+            "Aarav will coerce bad rows and push to staging before 2:00 PM ahead of the 4:00 PM demo."
+        )
+
+    brief, grounded, report = run_two_pass_pipeline(transcript, mock_complete)
+    assert brief.count("### Root Blocker") == 1
+    assert brief.count("### Key Decisions") == 1
+    assert brief.count("### Action Items") == 1
+    assert "42,000 rows" in brief
+    assert "**Aarav:**" in brief
+    assert "**Meera:**" in brief
+    assert "**Rohan:**" in brief
+    assert "**Neha:**" not in brief
+    assert "{" not in brief and "}" not in brief
+    assert report.ungrounded_deadlines_cleared == 0
+    assert report.ungrounded_owners_dropped == 0
+    assert "100% grounded" in report.badge_text()

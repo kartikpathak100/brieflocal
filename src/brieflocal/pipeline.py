@@ -152,16 +152,29 @@ _PASS1_PROMPT = """<chunk>
 </chunk>
 
 Extract verified JSON with these exact 4 keys (use [] if a category does not appear in <chunk>):
-- "root_causes": list of short strings for the true underlying cause (not temporary fixes).
-- "partial_workarounds": list of short strings for fixes that only partially helped or were rejected.
-- "final_decisions": list of short strings for the final agreed plan, phase dates, UX trade-offs, and client-call framing.
-- "action_items": list of objects {{"owner": "ExactSpeakerName", "task": "concrete action", "deadline": "exact spoken timeframe or 'none'"}}.
+- "root_causes": list of plain strings describing underlying technical bugs, timeouts, errors, malformed data, or blockers (include exact durations, row counts, or failing fields; NOT temporary workarounds).
+- "partial_workarounds": list of plain strings for fixes that only partially helped, were rejected, or are fallbacks.
+- "final_decisions": list of plain strings ONLY (never JSON objects/dicts) for agreed rollout plans, flags, cutoffs, fallback paths, and demo/client framing.
+- "action_items": list of objects {{"owner": "ExactSpeakerName", "task": "concrete engineering/operational deliverable", "deadline": "exact spoken timeframe or 'none'"}}.
 
 Rules:
 - Read negations carefully (if someone says "No, it will NOT collapse", do not flip it).
 - Do NOT invent job titles, clock times, or days not spoken in <chunk>. Use "none" if no deadline was spoken.
-- Capture EVERY speaker in <chunk> who committed to a concrete next step or rollout framing.
+- Assign each action item ONLY to the speaker who actually committed to doing it or explicitly agreed to own it—never another speaker who questioned or summarized it.
+- NEVER turn meeting pace or housekeeping notes (e.g., "keep this quick", "mute notifications", "see you at 4 PM") into action items.
 Output JSON only:"""
+
+
+def _looks_like_raw_dict(text: str) -> bool:
+    stripped = text.strip()
+    return stripped.startswith("{") and ("':" in stripped or '":' in stripped)
+
+
+_HOUSEKEEPING_ACTION_RE = re.compile(
+    r"\b(?:keep (?:this|it) (?:quick|brief|short)|mute (?:your|the)?\s*notifications?|"
+    r"grab water|fix your mics?|see you (?:in|at)|let['’]?s get started|wrap (?:this )?up)\b",
+    re.I,
+)
 
 
 def _extract_balanced_json(raw: str) -> str | None:
@@ -193,26 +206,63 @@ def _coerce_pass1_record(obj: Any) -> dict[str, Any] | None:
     if not isinstance(obj, dict):
         return None
 
-    def str_list(key: str) -> list[str]:
-        val = obj.get(key, [])
-        if not isinstance(val, list):
-            return []
-        return [str(x).strip() for x in val if str(x).strip()]
-
     actions: list[dict[str, str]] = []
     raw_actions = obj.get("action_items", [])
     if isinstance(raw_actions, list):
         for item in raw_actions:
-            if isinstance(item, dict) and str(item.get("task", "")).strip():
-                owner = str(item.get("owner", "")).strip() or "Unassigned"
+            if isinstance(item, dict):
                 task = str(item.get("task", "")).strip()
+                if not task or _looks_like_raw_dict(task):
+                    continue
+                owner = str(item.get("owner", "")).strip() or "Unassigned"
                 deadline = str(item.get("deadline", "none")).strip() or "none"
                 actions.append({"owner": owner, "task": task, "deadline": deadline})
 
+    def str_list(key: str) -> list[str]:
+        val = obj.get(key, [])
+        if not isinstance(val, list):
+            return []
+        cleaned: list[str] = []
+        for entry in val:
+            if isinstance(entry, dict):
+                task = str(entry.get("task", "")).strip()
+                if task and not _looks_like_raw_dict(task):
+                    owner = str(entry.get("owner", "")).strip() or "Unassigned"
+                    deadline = str(entry.get("deadline", "none")).strip() or "none"
+                    actions.append({"owner": owner, "task": task, "deadline": deadline})
+                    continue
+                extracted = ""
+                for text_key in (
+                    "decision",
+                    "summary",
+                    "description",
+                    "text",
+                    "cause",
+                    "issue",
+                    "detail",
+                    "point",
+                    "workaround",
+                ):
+                    cand = str(entry.get(text_key, "")).strip()
+                    if cand and not _looks_like_raw_dict(cand):
+                        extracted = cand
+                        break
+                if extracted:
+                    cleaned.append(extracted)
+                continue
+            s = str(entry).strip()
+            if s and not _looks_like_raw_dict(s):
+                cleaned.append(s)
+        return cleaned
+
+    root_causes = str_list("root_causes")
+    partial_workarounds = str_list("partial_workarounds")
+    final_decisions = str_list("final_decisions")
+
     record = {
-        "root_causes": str_list("root_causes"),
-        "partial_workarounds": str_list("partial_workarounds"),
-        "final_decisions": str_list("final_decisions"),
+        "root_causes": root_causes,
+        "partial_workarounds": partial_workarounds,
+        "final_decisions": final_decisions,
         "action_items": actions,
     }
     if not any(record.values()):
@@ -230,11 +280,35 @@ def _fallback_extract_chunk(chunk_text: str) -> dict[str, Any]:
         speaker = m.group(1) if m else "Team"
         body = m.group(2) if m else turn
         low = body.lower()
-        if any(k in low for k in ("real problem", "root", "unindexed", "unpaginated", "blocker")):
+        if any(
+            k in low
+            for k in (
+                "real problem",
+                "root",
+                "unindexed",
+                "unpaginated",
+                "blocker",
+                "timed out",
+                "timeout",
+                "malformed",
+                "strict validation",
+                "failing",
+                "failed",
+                "crash",
+                "error",
+                "broken",
+                "bug",
+                "choking",
+                "spike",
+            )
+        ):
             roots.append(f"{speaker}: {body[:180]}")
-        if any(k in low for k in ("phase", "rollout", "flag", "monday", "tomorrow", "agreed")):
+        if any(k in low for k in ("phase", "rollout", "flag", "monday", "tomorrow", "agreed", "staging", "coerce", "fallback")):
             decisions.append(f"{speaker}: {body[:180]}")
-        if re.search(r"\b(i['’]?ll|i can|on it|start prepping|kill that|verify)\b", low):
+        if not _HOUSEKEEPING_ACTION_RE.search(body) and re.search(
+            r"\b(i['’]?ll|i can|on it|start prepping|kill that|verify|double-check|switch the parser|push)\b",
+            low,
+        ):
             actions.append({"owner": speaker, "task": body[:160], "deadline": "none"})
     return {
         "root_causes": roots[:3],
@@ -334,6 +408,7 @@ def _canonical_time_tokens(text: str) -> set[str]:
     tokens: set[str] = set()
     for match in _TIME_OR_DAY_TOKEN_RE.findall(text.lower()):
         tok = re.sub(r"[\s.]+", "", match.strip())
+        tok = re.sub(r"^(\d{1,2}):00(am|pm)$", r"\1\2", tok)
         tokens.add(tok)
         if tok in _NUM_WORD_MAP:
             tokens.add(_NUM_WORD_MAP[tok])
@@ -356,6 +431,7 @@ def _ungrounded_explicit_time_tokens(
     ungrounded: list[str] = []
     for match in _EXPLICIT_CLOCK_OR_WEEKDAY_RE.findall(text.lower()):
         tok = re.sub(r"[\s.]+", "", match.strip())
+        tok = re.sub(r"^(\d{1,2}):00(am|pm)$", r"\1\2", tok)
         if tok not in raw_time_tokens and tok not in raw_lower and tok not in ungrounded:
             ungrounded.append(tok)
     return ungrounded
@@ -380,6 +456,16 @@ def ground_check(
     clean_actions: list[dict[str, str]] = []
 
     for act in merged.get("action_items", []):
+        task_text = str(act.get("task", "")).strip()
+        if not task_text or _looks_like_raw_dict(task_text):
+            bad_claims += 1
+            issues.append("Dropped empty or malformed raw-dict action item.")
+            continue
+        if _HOUSEKEEPING_ACTION_RE.search(task_text):
+            bad_claims += 1
+            issues.append(f"Dropped non-action housekeeping/pace note: {task_text[:80]}")
+            continue
+
         raw_owner = str(act.get("owner", "")).strip()
         # Strip hallucinated parenthetical/bracketed roles like "Priya (Marketing)" -> "Priya"
         cleaned_owner = re.split(r"\s*[\(\[/,]+", raw_owner)[0].strip() if raw_owner else ""
@@ -428,7 +514,7 @@ def ground_check(
         else:
             deadline = "none"
 
-        clean_actions.append({"owner": matched_owner, "task": act["task"], "deadline": deadline})
+        clean_actions.append({"owner": matched_owner, "task": task_text, "deadline": deadline})
 
     clean_sections: dict[str, list[str]] = {}
     for key in ("root_causes", "partial_workarounds", "final_decisions"):
@@ -463,6 +549,29 @@ def ground_check(
     return grounded, report
 
 
+def _sanitize_tldr(raw_tldr: str) -> str:
+    """Strip headers, bulleted lists, and raw dicts so Pass 2 never duplicates brief sections."""
+    text = raw_tldr.strip()
+    if not text:
+        return ""
+    text = re.sub(
+        r"^(?:\s*#{1,6}\s*TL;?DR\b[:\s]*|\s*\*{0,2}TL;?DR\*{0,2}\s*:\s*)+",
+        "",
+        text,
+        flags=re.I,
+    ).strip()
+    text = re.split(
+        r"(?:\r?\n\s*(?:#{1,6}\s|[-*]\s|\d+\.\s|(?:Root Blocker|Key Decisions|Action Items)\b)|#{2,6}\s)",
+        text,
+        maxsplit=1,
+        flags=re.I,
+    )[0].strip()
+    if not text or _looks_like_raw_dict(text) or "{" in text or "}" in text:
+        return ""
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+    return " ".join(sentences[:2]) if sentences else text
+
+
 def render_grounded_brief(
     grounded: dict[str, Any],
     complete_fn: Callable[..., str] | None = None,
@@ -476,15 +585,17 @@ def render_grounded_brief(
         tldr_prompt = (
             f"Grounded meeting facts:\n{compact_facts}\n\n"
             "Write a 2-sentence TL;DR summarizing the root issue, the final agreed fix, and the rollout timeline. "
+            "Write ONLY two plain prose sentences with NO headings, NO markdown sections, and NO bullet lists. "
             "Do NOT invent any details outside these facts."
         )
         try:
-            tldr = complete_fn(
+            raw_tldr = complete_fn(
                 tldr_prompt,
-                system="Write only a crisp 2-sentence TL;DR from the provided JSON facts.",
+                system="Write only two plain prose sentences for a TL;DR. Never include headings or bullet lists.",
                 max_tokens=110,
                 temperature=0.0,
             ).strip()
+            tldr = _sanitize_tldr(raw_tldr)
         except Exception:
             tldr = ""
 
