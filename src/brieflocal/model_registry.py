@@ -114,6 +114,17 @@ BUILTIN_MODELS: list[ModelSpec] = [
         description="Near-cloud reasoning & full speaker recall for 20 GB+ Apple Silicon Macs.",
         mlx_repo="mlx-community/Qwen2.5-7B-Instruct-4bit",
     ),
+    ModelSpec(
+        id="qwen2.5-7b-brieflocal-4bit",
+        name="Qwen 2.5 7B BriefLocal-Tuned (4-bit A100 LoRA)",
+        hf_repo="kartikpathak100/brieflocal-qwen2.5-7b-lora",
+        bits=4,
+        est_disk_mb=4200,
+        min_ram_gb=12.0,
+        tier="pro",
+        description="Colab A100-trained Qwen 2.5 7B v2 QLoRA model fused into 4-bit Apple Silicon MLX.",
+        mlx_repo="mlx-community/Qwen2.5-7B-Instruct-4bit",
+    ),
 ]
 
 LEGACY_ALIASES: dict[str, str] = {

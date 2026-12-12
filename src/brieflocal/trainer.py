@@ -536,6 +536,90 @@ def fuse_lora_model(
     return save_path
 
 
+def _load_safetensors_numpy(path: Path) -> dict[str, Any]:
+    """Load safetensors tensors (including BF16) cleanly into NumPy without requiring Metal/PyTorch."""
+    import numpy as np
+
+    raw = path.read_bytes()
+    header_len = int.from_bytes(raw[:8], "little")
+    header = json.loads(raw[8 : 8 + header_len].decode("utf-8"))
+    data_start = 8 + header_len
+    tensors: dict[str, Any] = {}
+    for name, meta in header.items():
+        if name == "__metadata__" or not isinstance(meta, dict):
+            continue
+        start, end = meta["data_offsets"]
+        shape = tuple(meta["shape"])
+        dtype = str(meta["dtype"]).upper()
+        chunk = raw[data_start + start : data_start + end]
+        if dtype == "BF16":
+            u16 = np.frombuffer(chunk, dtype=np.uint16).reshape(shape)
+            tensors[name] = (u16.astype(np.uint32) << 16).view(np.float32)
+        elif dtype == "F16":
+            tensors[name] = np.frombuffer(chunk, dtype=np.float16).reshape(shape)
+        elif dtype == "F32":
+            tensors[name] = np.frombuffer(chunk, dtype=np.float32).reshape(shape)
+        else:
+            raise ValueError(f"Unsupported safetensors dtype {dtype} for {name}")
+    return tensors
+
+
+def convert_peft_to_mlx_adapter(peft_dir: Path, mlx_adapter_dir: Path) -> Path:
+    """Convert a Hugging Face PEFT LoRA checkpoint into MLX `adapters.safetensors` + `adapter_config.json`."""
+    import numpy as np
+    from safetensors.numpy import save_file
+
+    peft_dir = Path(peft_dir)
+    mlx_adapter_dir = Path(mlx_adapter_dir)
+    cfg_path = peft_dir / "adapter_config.json"
+    weights_path = peft_dir / "adapter_model.safetensors"
+    if not cfg_path.exists() or not weights_path.exists():
+        raise FileNotFoundError(f"Missing PEFT adapter files in {peft_dir}")
+
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    rank = int(cfg.get("r", 16))
+    alpha = float(cfg.get("lora_alpha", 32.0))
+    scale = alpha / float(max(1, rank))
+
+    raw_weights = _load_safetensors_numpy(weights_path)
+    mlx_weights: dict[str, Any] = {}
+    module_keys: set[str] = set()
+
+    for key, tensor in raw_weights.items():
+        clean_key = key[len("base_model.model.") :] if key.startswith("base_model.model.") else key
+        if clean_key.endswith(".lora_A.weight"):
+            prefix = clean_key[: -len(".lora_A.weight")]
+            mlx_weights[f"{prefix}.lora_a"] = np.ascontiguousarray(tensor.T)
+        elif clean_key.endswith(".lora_B.weight"):
+            prefix = clean_key[: -len(".lora_B.weight")]
+            mlx_weights[f"{prefix}.lora_b"] = np.ascontiguousarray(tensor.T)
+        else:
+            continue
+
+        # Capture module path suffix inside a transformer block (e.g. 'self_attn.q_proj' / 'mlp.gate_proj')
+        parts = prefix.split(".")
+        if len(parts) >= 2:
+            module_keys.add(".".join(parts[-2:]))
+
+    if not mlx_weights:
+        raise ValueError(f"No LoRA A/B weights converted from {weights_path}")
+
+    mlx_adapter_dir.mkdir(parents=True, exist_ok=True)
+    save_file(mlx_weights, str(mlx_adapter_dir / "adapters.safetensors"))
+    mlx_cfg = {
+        "fine_tune_type": "lora",
+        "num_layers": -1,
+        "lora_parameters": {
+            "rank": rank,
+            "scale": scale,
+            "dropout": 0.0,
+            "keys": sorted(module_keys),
+        },
+    }
+    (mlx_adapter_dir / "adapter_config.json").write_text(json.dumps(mlx_cfg, indent=2), encoding="utf-8")
+    return mlx_adapter_dir
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="BriefLocal QLoRA Dataset Builder & MLX Trainer")
     sub = parser.add_subparsers(dest="cmd", required=True)

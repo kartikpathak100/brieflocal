@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from brieflocal.eval_harness import format_eval_markdown, score_brief_output
 from brieflocal.model_registry import ModelRegistry
 from brieflocal.pipeline import GroundingReport
@@ -13,6 +15,7 @@ from brieflocal.trainer import (
     BUILTIN_GOLD_SCENARIOS,
     build_chat_examples,
     build_retrain_hard_negatives,
+    convert_peft_to_mlx_adapter,
     parse_mlx_lora_logs,
     prepare_dataset_splits,
     validate_and_ground_scenario,
@@ -154,3 +157,40 @@ def test_build_hf_model_card_and_publish_validation(tmp_path: Path) -> None:
     except FileNotFoundError:
         raised = True
     assert raised is True
+
+
+def test_convert_peft_to_mlx_adapter_and_7b_registry(tmp_path: Path) -> None:
+    import numpy as np
+    from safetensors.numpy import load_file, save_file
+
+    reg = ModelRegistry(custom_path=tmp_path / "custom.json")
+    spec7 = reg.get("qwen2.5-7b-brieflocal-4bit")
+    assert spec7 is not None
+    assert spec7.bits == 4
+    assert "A100" in spec7.name
+
+    peft_dir = tmp_path / "peft"
+    mlx_dir = tmp_path / "mlx"
+    peft_dir.mkdir()
+    (peft_dir / "adapter_config.json").write_text(
+        json.dumps({"r": 8, "lora_alpha": 16, "peft_type": "LORA"}),
+        encoding="utf-8",
+    )
+    save_file(
+        {
+            "base_model.model.model.layers.0.self_attn.q_proj.lora_A.weight": np.zeros((8, 64), dtype=np.float32),
+            "base_model.model.model.layers.0.self_attn.q_proj.lora_B.weight": np.zeros((32, 8), dtype=np.float32),
+        },
+        str(peft_dir / "adapter_model.safetensors"),
+    )
+
+    out = convert_peft_to_mlx_adapter(peft_dir, mlx_dir)
+    assert (out / "adapters.safetensors").exists()
+    cfg = json.loads((out / "adapter_config.json").read_text(encoding="utf-8"))
+    assert cfg["lora_parameters"]["rank"] == 8
+    assert cfg["lora_parameters"]["scale"] == 2.0
+    assert "self_attn.q_proj" in cfg["lora_parameters"]["keys"]
+
+    weights = load_file(str(out / "adapters.safetensors"))
+    assert weights["model.layers.0.self_attn.q_proj.lora_a"].shape == (64, 8)
+    assert weights["model.layers.0.self_attn.q_proj.lora_b"].shape == (8, 32)
