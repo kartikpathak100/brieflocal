@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 
+from brieflocal.llm_engine import WORKFLOW_MODES
 from brieflocal.pipeline import (
+    _PASS1_PROMPT,
     GroundingReport,
+    _coerce_pass1_record,
     _fallback_extract_chunk,
     count_speaker_turns,
     extract_speakers,
@@ -438,3 +441,51 @@ def test_csv_timeout_transcript_end_to_end_and_fallback_root_blocker() -> None:
     assert report.ungrounded_deadlines_cleared == 0
     assert report.ungrounded_owners_dropped == 0
     assert "100% grounded" in report.badge_text()
+
+
+def test_coerce_pass1_rewrites_first_person_and_speaker_echoes() -> None:
+    coerced = _coerce_pass1_record(
+        {
+            "root_causes": ["Nisha: Okay, look, strict CSV headers crashed on temp files."],
+            "partial_workarounds": [],
+            "final_decisions": ["Aarav: Okay, I'll switch the parser to coerce bad rows"],
+            "action_items": [
+                {"owner": "Nisha", "task": "I will update the header parser and temp cleanup", "deadline": "before 2 PM"}
+            ],
+        }
+    )
+    assert coerced is not None
+    assert coerced["root_causes"][0].startswith("Strict CSV headers")
+    assert not coerced["final_decisions"][0].startswith("Aarav:")
+    assert not coerced["final_decisions"][0].lower().startswith("i'll")
+    assert coerced["final_decisions"][0] == "Switch the parser to coerce bad rows"
+    assert coerced["action_items"][0]["task"] == "Update the header parser and temp cleanup"
+
+
+def test_pass1_backfills_missing_action_items_from_late_turns() -> None:
+    transcript = (
+        "Neha: Keep this quick since the demo is at 4 PM.\n"
+        "Aarav: Strict header parsing failed on malformed CSV uploads.\n"
+        "Nisha: I will patch the header normalization and remove temp files before 3 PM."
+    )
+    partial_json = json.dumps(
+        {
+            "root_causes": ["Strict header parsing failed on malformed CSV uploads."],
+            "partial_workarounds": [],
+            "final_decisions": ["Patch header normalization and clean up temp files."],
+            "action_items": [],
+        }
+    )
+    rec = pass1_extract_chunk(transcript, lambda *a, **kw: partial_json)
+    assert len(rec["action_items"]) == 1
+    assert rec["action_items"][0]["owner"] == "Nisha"
+    assert not rec["action_items"][0]["task"].lower().startswith("i will")
+
+
+def test_prompts_enforce_no_verbatim_copying_and_full_turn_scan() -> None:
+    assert "Do NOT copy raw transcript lines verbatim" in _PASS1_PROMPT
+    assert "VERY LAST speaker turn" in _PASS1_PROMPT
+    for mode_id in ("executive_recap", "meeting_minutes", "action_items"):
+        sys_p = WORKFLOW_MODES[mode_id].system_prompt
+        assert "Do NOT copy raw transcript lines verbatim" in sys_p
+        assert "very last speaker turn" in sys_p.lower()

@@ -47,11 +47,12 @@ WORKFLOW_MODES: dict[str, WorkflowMode] = {
         system_prompt=(
             "You are BriefLocal, a strict technical chief-of-staff analyzing <notes>. "
             "Follow these rules strictly:\n"
-            "1. Track chronology & negations accurately (e.g., if someone says 'No, the layout will NOT collapse', never flip it; keep future launches in future tense like 'will launch tomorrow', not 'went live').\n"
-            "2. Separate the ROOT CAUSE from partial/rejected workarounds and the FINAL AGREED FIX.\n"
-            "3. Include exact owners, timeframes, and metrics ONLY from <notes>. Never invent roles or clock times.\n"
-            "4. List EVERY speaker who commits to a task using strict single-line bullets (`- [ ] **Name:** Task (deadline)`) with NO nested sub-bullets or Notes lines.\n"
-            "5. NEVER repeat bullets across sections."
+            "1. Do NOT copy raw transcript lines verbatim. Rewrite every item as a concise third-person summary, decision, or imperative action item, and scan through the very last speaker turn before finishing.\n"
+            "2. Track chronology & negations accurately (e.g., if someone says 'No, the layout will NOT collapse', never flip it; keep future launches in future tense like 'will launch tomorrow', not 'went live').\n"
+            "3. Separate the ROOT CAUSE from partial/rejected workarounds and the FINAL AGREED FIX.\n"
+            "4. Include exact owners, timeframes, and metrics ONLY from <notes>. Never invent roles or clock times.\n"
+            "5. List EVERY speaker who commits to a task using strict single-line bullets (`- [ ] **Name:** Task (deadline)`) with NO nested sub-bullets or Notes lines.\n"
+            "6. NEVER repeat bullets across sections."
         ),
         output_instruction=(
             "Summarize <notes> using this exact concise Markdown structure (single-line bullets only, no duplicate points):\n"
@@ -73,7 +74,9 @@ WORKFLOW_MODES: dict[str, WorkflowMode] = {
         description="Extract owner, specific deliverable, and exact deadline/timeframe into a checklist.",
         system_prompt=(
             "You extract final agreed action items strictly from <notes>. Capture each person's committed task "
-            "with their exact deadline or timeframe. Ignore rejected ideas."
+            "with their exact deadline or timeframe. Ignore rejected ideas. "
+            "Do NOT copy raw transcript lines verbatim. Rewrite every item concisely as an imperative action item, "
+            "and scan through the very last speaker turn before finishing."
         ),
         output_instruction=(
             "List every committed action item from <notes> once using this exact format:\n"
@@ -118,7 +121,8 @@ WORKFLOW_MODES: dict[str, WorkflowMode] = {
         system_prompt=(
             "You turn multi-speaker speech transcripts inside <notes> into accurate engineering & business minutes. "
             "Ignore filler words (um, uh, like). Distinguish temporary workarounds from the final agreed fix. "
-            "Never duplicate bullets across sections."
+            "Do NOT copy raw transcript lines verbatim. Rewrite every item concisely in third person or imperative form, "
+            "scan through the very last speaker turn before finishing, and never duplicate bullets across sections."
         ),
         output_instruction=(
             "Write minutes with this exact structure (do not repeat bullets across sections):\n"
@@ -410,7 +414,7 @@ class LocalLLMEngine:
                 if use_two_pass:
                     output_text, _grounded, report = run_two_pass_pipeline(
                         clean_text,
-                        complete_fn=lambda p, system="", max_tokens=1024, temperature=0.0, prefill="": self._complete_unlocked(
+                        complete_fn=lambda p, system="", max_tokens=1536, temperature=0.0, prefill="": self._complete_unlocked(
                             model,
                             tokenizer,
                             p,

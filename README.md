@@ -28,7 +28,7 @@
   <img src="https://img.shields.io/badge/License-Apache--2.0-6366F1?style=flat-square" alt="Apache-2.0 License" />
   <img src="https://img.shields.io/badge/Apple_Silicon-MLX_4--bit_%2F_8--bit-34D399?style=flat-square&logo=apple&logoColor=white" alt="Apple Silicon MLX" />
   <img src="https://img.shields.io/badge/Whisper_STT-INT8_CTranslate2-38D5F2?style=flat-square" alt="INT8 Whisper" />
-  <img src="https://img.shields.io/badge/Tests-95_Passed-81C995?style=flat-square" alt="95 Tests Passed" />
+  <img src="https://img.shields.io/badge/Tests-98_Passed-81C995?style=flat-square" alt="98 Tests Passed" />
   <img src="https://img.shields.io/badge/MCP-Read--Only_JSON--RPC-9B72CB?style=flat-square" alt="MCP Ready" />
   <img src="https://img.shields.io/badge/Air--Gapped-HF__HUB__OFFLINE%3D1-10B981?style=flat-square" alt="Offline Enforced" />
 </p>
@@ -258,7 +258,7 @@ uv run python src/brieflocal/quantize.py
 # 2. Cache INT8 Whisper tiny.en weights locally (one-time)
 uv run python -c "from pathlib import Path; from brieflocal.stt_engine import download_model; download_model('tiny.en', Path('models'))"
 
-# 3. Verify all 95 tests (unit, edge cases, 2-pass grounding, QLoRA, MLX GPU & INT8 STT)
+# 3. Verify all 98 tests (unit, edge cases, 2-pass grounding, QLoRA, MLX GPU & INT8 STT)
 uv run pytest -v
 
 # 4. Launch BriefLocal Studio (native window or 127.0.0.1 loopback browser)
@@ -309,7 +309,7 @@ brieflocal/
 │   ├── heldout_scenarios.json
 │   └── v2/                           # Hard-negative retraining split (52 train / 8 valid / 8 test)
 ├── benchmarks/                       # M2 quantization & Colab A100 evaluation reports
-├── tests/                            # 95 automated tests across 9 test modules
+├── tests/                            # 98 automated tests across 9 test modules
 ├── CONTRIBUTING.md · SECURITY.md · CHANGELOG.md · STRATEGY.md
 └── PRIVACY.md · TERMS.md · THIRD_PARTY_NOTICES.md
 ```

@@ -144,6 +144,8 @@ def segment_by_speaker_turns(
 _PASS1_SYSTEM = (
     "You extract factual meeting records from a transcript chunk. "
     "Use ONLY facts explicitly stated. Keep speaker names exact. "
+    "Do NOT copy raw transcript lines verbatim and NEVER write first-person quotes ('I will...', 'I'll...', 'We can...'). "
+    "Rewrite every item concisely in third person or imperative form and scan through the very last speaker turn before finishing. "
     "Output valid JSON only with zero markdown fences."
 )
 
@@ -158,6 +160,9 @@ Extract verified JSON with these exact 4 keys (use [] if a category does not app
 - "action_items": list of objects {{"owner": "ExactSpeakerName", "task": "concrete engineering/operational deliverable", "deadline": "exact spoken timeframe or 'none'"}}.
 
 Rules:
+- Do NOT copy raw transcript lines verbatim and NEVER write first-person quotes ('I will...', 'I'll...', 'We can...'). Rewrite every item as a concise third-person summary, decision, or imperative action item (<= 20 words each).
+- Scan through the VERY LAST speaker turn before finishing so late-breaking trade-offs, final owners, and deadlines are never missed.
+- Keep each section compact (1-4 bullets max) so all 4 JSON keys—especially action_items—complete cleanly without cutoff.
 - Read negations carefully (if someone says "No, it will NOT collapse", do not flip it).
 - Do NOT invent job titles, clock times, or days not spoken in <chunk>. Use "none" if no deadline was spoken.
 - Assign each action item ONLY to the speaker who actually committed to doing it or explicitly agreed to own it—never another speaker who questioned or summarized it.
@@ -168,6 +173,26 @@ Output JSON only:"""
 def _looks_like_raw_dict(text: str) -> bool:
     stripped = text.strip()
     return stripped.startswith("{") and ("':" in stripped or '":' in stripped)
+
+
+_CLEAN_SPEAKER_PREFIX_RE = re.compile(r"^[A-Z][A-Za-z0-9_.-]{1,24}(?:\s+[A-Z][A-Za-z0-9_.-]{1,24})?:\s*")
+_CLEAN_FILLER_PREFIX_RE = re.compile(r"^(?:okay|alright|yeah|cool|look|well|so)[,:\s]+", re.I)
+_CLEAN_FIRST_PERSON_RE = re.compile(r"^(?:i\s+will|i['’]ll|i\s+can|we\s+will|we['’]ll)\s+", re.I)
+
+
+def _clean_extracted_text(text: str, strip_first_person: bool = False) -> str:
+    """Strip echoed `Name:` prefixes, filler words, and optional first-person framing."""
+    s = _CLEAN_SPEAKER_PREFIX_RE.sub("", str(text).strip()).strip()
+    for _ in range(2):
+        nxt = _CLEAN_FILLER_PREFIX_RE.sub("", s).strip()
+        if nxt == s:
+            break
+        s = nxt
+    if strip_first_person:
+        s = _CLEAN_FIRST_PERSON_RE.sub("", s).strip()
+    if s:
+        s = s[0].upper() + s[1:]
+    return s
 
 
 _HOUSEKEEPING_ACTION_RE = re.compile(
@@ -211,25 +236,30 @@ def _coerce_pass1_record(obj: Any) -> dict[str, Any] | None:
     if isinstance(raw_actions, list):
         for item in raw_actions:
             if isinstance(item, dict):
-                task = str(item.get("task", "")).strip()
-                if not task or _looks_like_raw_dict(task):
+                raw_task = str(item.get("task", "")).strip()
+                if not raw_task or _looks_like_raw_dict(raw_task):
+                    continue
+                task = _clean_extracted_text(raw_task, strip_first_person=True)
+                if not task:
                     continue
                 owner = str(item.get("owner", "")).strip() or "Unassigned"
                 deadline = str(item.get("deadline", "none")).strip() or "none"
                 actions.append({"owner": owner, "task": task, "deadline": deadline})
 
-    def str_list(key: str) -> list[str]:
+    def str_list(key: str, *, strip_first_person: bool = False) -> list[str]:
         val = obj.get(key, [])
         if not isinstance(val, list):
             return []
         cleaned: list[str] = []
         for entry in val:
             if isinstance(entry, dict):
-                task = str(entry.get("task", "")).strip()
-                if task and not _looks_like_raw_dict(task):
-                    owner = str(entry.get("owner", "")).strip() or "Unassigned"
-                    deadline = str(entry.get("deadline", "none")).strip() or "none"
-                    actions.append({"owner": owner, "task": task, "deadline": deadline})
+                raw_task = str(entry.get("task", "")).strip()
+                if raw_task and not _looks_like_raw_dict(raw_task):
+                    task = _clean_extracted_text(raw_task, strip_first_person=True)
+                    if task:
+                        owner = str(entry.get("owner", "")).strip() or "Unassigned"
+                        deadline = str(entry.get("deadline", "none")).strip() or "none"
+                        actions.append({"owner": owner, "task": task, "deadline": deadline})
                     continue
                 extracted = ""
                 for text_key in (
@@ -245,19 +275,21 @@ def _coerce_pass1_record(obj: Any) -> dict[str, Any] | None:
                 ):
                     cand = str(entry.get(text_key, "")).strip()
                     if cand and not _looks_like_raw_dict(cand):
-                        extracted = cand
+                        extracted = _clean_extracted_text(cand, strip_first_person=strip_first_person)
                         break
                 if extracted:
                     cleaned.append(extracted)
                 continue
             s = str(entry).strip()
             if s and not _looks_like_raw_dict(s):
-                cleaned.append(s)
+                norm = _clean_extracted_text(s, strip_first_person=strip_first_person)
+                if norm:
+                    cleaned.append(norm)
         return cleaned
 
     root_causes = str_list("root_causes")
     partial_workarounds = str_list("partial_workarounds")
-    final_decisions = str_list("final_decisions")
+    final_decisions = str_list("final_decisions", strip_first_person=True)
 
     record = {
         "root_causes": root_causes,
@@ -306,10 +338,11 @@ def _fallback_extract_chunk(chunk_text: str) -> dict[str, Any]:
         if any(k in low for k in ("phase", "rollout", "flag", "monday", "tomorrow", "agreed", "staging", "coerce", "fallback")):
             decisions.append(f"{speaker}: {body[:180]}")
         if not _HOUSEKEEPING_ACTION_RE.search(body) and re.search(
-            r"\b(i['’]?ll|i can|on it|start prepping|kill that|verify|double-check|switch the parser|push)\b",
+            r"\b(i['’]?ll|i will|i['’]?m on|i can|on it|start prepping|kill that|verify|double-check|"
+            r"switch the parser|push|will handle|will update|will send|will fix|will test|will run|will check)\b",
             low,
         ):
-            actions.append({"owner": speaker, "task": body[:160], "deadline": "none"})
+            actions.append({"owner": speaker, "task": _clean_extracted_text(body[:160], strip_first_person=True), "deadline": "none"})
     return {
         "root_causes": roots[:3],
         "partial_workarounds": [],
@@ -328,7 +361,7 @@ def pass1_extract_chunk(
         prompt,
         system=_PASS1_SYSTEM,
         prefill='{"root_causes": ',
-        max_tokens=1024,
+        max_tokens=1536,
         temperature=0.0,
     )
     blob = _extract_balanced_json(raw)
@@ -337,6 +370,10 @@ def pass1_extract_chunk(
             try:
                 parsed = _coerce_pass1_record(json.loads(candidate))
                 if parsed:
+                    if not parsed["action_items"]:
+                        fb_actions = _fallback_extract_chunk(chunk_text)["action_items"]
+                        if fb_actions:
+                            parsed["action_items"] = fb_actions
                     return parsed
             except Exception:
                 continue
