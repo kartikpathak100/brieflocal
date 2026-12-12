@@ -695,3 +695,24 @@ def test_fallback_regex_preserves_leading_factual_numbers() -> None:
     out = _deterministic_fallback("2026 Q3 revenue grew 3.5x\n12k RPS load test passed", "tone_polisher")
     assert "2026 Q3 revenue" in out
     assert "12k RPS" in out
+
+
+def test_llm_engine_caches_mlx_import_failure_without_double_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import brieflocal.llm_engine as llm_mod
+
+    models_dir = tmp_path / "models"
+    m_dir = models_dir / "qwen2.5-0.5b-4bit"
+    m_dir.mkdir(parents=True)
+    (m_dir / "config.json").write_text('{"model_type": "qwen2"}', encoding="utf-8")
+
+    monkeypatch.setattr(llm_mod, "_MLX_IMPORT_ERROR", "No Metal device available")
+    engine = LocalLLMEngine(models_dir=models_dir)
+
+    res1 = engine.run("Priya: Ship fix by 2 PM.", variant="qwen2.5-0.5b-4bit", allow_fallback=True)
+    res2 = engine.run("Dev: Prep migration script Friday.", variant="qwen2.5-0.5b-4bit", allow_fallback=True)
+    assert res1.backend == "fallback"
+    assert res2.backend == "fallback"
+    with pytest.raises(RuntimeError, match="MLX runtime unavailable: No Metal device available"):
+        engine.run("Priya: Ship fix.", variant="qwen2.5-0.5b-4bit", allow_fallback=False)

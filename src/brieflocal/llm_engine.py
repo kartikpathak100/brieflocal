@@ -21,7 +21,23 @@ os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
 _MLX_LOCK = threading.Lock()
+_MLX_IMPORT_ERROR: str | None = None
 MAX_INPUT_CHARS = 24000
+
+
+def _import_mlx_runtime() -> tuple[Any, Any]:
+    """Import `mlx.core` and `mlx_lm.load` once, caching failure to prevent nanobind double-init aborts."""
+    global _MLX_IMPORT_ERROR
+    if _MLX_IMPORT_ERROR is not None:
+        raise RuntimeError(f"MLX runtime unavailable: {_MLX_IMPORT_ERROR}")
+    try:
+        import mlx.core as mx
+        from mlx_lm import load
+
+        return mx, load
+    except Exception as exc:
+        _MLX_IMPORT_ERROR = str(exc)
+        raise RuntimeError(f"MLX runtime unavailable: {exc}") from exc
 
 
 @dataclass(frozen=True)
@@ -302,8 +318,7 @@ class LocalLLMEngine:
         self._loaded_variant = None
         gc.collect()
 
-        import mlx.core as mx
-        from mlx_lm import load
+        mx, load = _import_mlx_runtime()
 
         mx.clear_cache()
         model, tokenizer = load(
