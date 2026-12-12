@@ -10,6 +10,7 @@ dependencies = [
     "flet-cli>=1.1.4",
     "flet-web>=1.1.4",
     "mlx-lm>=0.20.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "safetensors>=0.4.0",
 ]
 
 [dependency-groups]

@@ -1,4 +1,4 @@
-"""BriefLocal Studio — Gemini-inspired dark Material 3 interface (Flet 1.x)."""
+"""BriefLocal Studio — Apple macOS Sequoia / iOS Dark HIG interface (Flet 1.x)."""
 
 from __future__ import annotations
 
@@ -57,25 +57,35 @@ def _stt() -> LocalSTTEngine:
 
 
 class Palette:
-    """Google Gemini Dark Material 3 color tokens."""
+    """Apple macOS Sequoia / iOS Dark Human Interface Guidelines color tokens."""
 
-    BG = "#131314"
-    SIDEBAR = "#1E1F20"
-    CARD = "#1E1F20"
-    SURFACE_ALT = "#282A2C"
-    ACTIVE_PILL = "#004A77"
-    ACTIVE_TEXT = "#C2E7FF"
-    BORDER = "#333537"
-    PRIMARY = "#A8C7FA"
-    PRIMARY_DARK = "#062E6F"
-    CYAN = "#7FCFFF"
-    EMERALD = "#81C995"
-    AMBER = "#FDD663"
-    ROSE = "#F28B82"
-    TEXT = "#E3E3E3"
-    MUTED = "#C4C7C5"
-    SUBTLE = "#8E918F"
-    ACCENT_GRADIENT = ["#4285F4", "#9B72CB", "#D96570"]
+    BG = "#0B0B0D"
+    SIDEBAR = "#141416"
+    CARD = "#1C1C1E"
+    SURFACE_ALT = "#2C2C2E"
+    ACTIVE_PILL = "#262629"
+    ACTIVE_TEXT = "#FFFFFF"
+    BORDER = "#2C2C2E"
+    PRIMARY = "#0A84FF"
+    PRIMARY_DARK = "#FFFFFF"
+    CYAN = "#64D2FF"
+    EMERALD = "#30D158"
+    AMBER = "#FF9F0A"
+    ROSE = "#FF453A"
+    TEXT = "#F5F5F7"
+    MUTED = "#AEAEB2"
+    SUBTLE = "#6E6E73"
+    ACCENT_GRADIENT = ["#0A84FF", "#5E5CE6"]
+
+
+_HAIRLINE = "#242426"
+_CARD_BORDER = "#262628"
+_BORDER_STRONG = "#3A3A3C"
+_BLUE_TINT = "#132338"
+_GREEN_TINT = "#13291C"
+_ORANGE_TINT = "#2D2111"
+_CYAN_TINT = "#122633"
+_RED_TINT = "#2E1514"
 
 
 def is_compact_width(width: float | int | None) -> bool:
@@ -97,19 +107,21 @@ def device_layout_mode(width: float | int | None) -> str:
 def field_border() -> dict[Any, Any]:
     return {
         ft.ControlState.DEFAULT: ft.OutlineInputBorder(
-            side=ft.BorderSide(1, Palette.BORDER), border_radius=ft.BorderRadius.all(14)),
+            side=ft.BorderSide(1, Palette.BORDER), border_radius=ft.BorderRadius.all(10)
+        ),
         ft.ControlState.FOCUSED: ft.OutlineInputBorder(
-            side=ft.BorderSide(1.5, Palette.PRIMARY), border_radius=ft.BorderRadius.all(14)),
+            side=ft.BorderSide(1.5, Palette.PRIMARY), border_radius=ft.BorderRadius.all(10)
+        ),
     }
 
 
 def styled_card(
     content: ft.Control,
-    padding: int = 20,
+    padding: int = 18,
     bgcolor: str = Palette.CARD,
-    border_color: str = Palette.BORDER,
+    border_color: str = _CARD_BORDER,
     col: Any = None,
-    radius: int = 20,
+    radius: int = 12,
     on_click: Any = None,
 ) -> ft.Container:
     kw: dict[str, Any] = {
@@ -129,9 +141,9 @@ def styled_card(
 def pill_badge(label: str, color: str, text_color: str = Palette.TEXT) -> ft.Container:
     return ft.Container(
         content=ft.Text(label, size=11, weight=ft.FontWeight.W_500, color=text_color),
-        padding=ft.Padding.symmetric(horizontal=10, vertical=4),
+        padding=ft.Padding.symmetric(horizontal=9, vertical=3),
         bgcolor=color,
-        border_radius=ft.BorderRadius.all(20),
+        border_radius=ft.BorderRadius.all(999),
     )
 
 
@@ -139,22 +151,85 @@ def sparkle_avatar(size: int = 30) -> ft.Container:
     return ft.Container(
         width=size,
         height=size,
-        border_radius=ft.BorderRadius.all(size // 2),
+        border_radius=ft.BorderRadius.all(max(6, int(size * 0.28))),
         gradient=ft.LinearGradient(
             begin=ft.Alignment.TOP_LEFT,
             end=ft.Alignment.BOTTOM_RIGHT,
             colors=Palette.ACCENT_GRADIENT,
         ),
         alignment=ft.Alignment.CENTER,
-        content=ft.Icon(ft.Icons.AUTO_AWESOME, color="#FFFFFF", size=int(size * 0.56)),
+        content=ft.Icon(ft.Icons.GRAPHIC_EQ, color="#FFFFFF", size=int(size * 0.56)),
     )
 
 
 def section_title(text: str, sub: str = "") -> ft.Control:
-    kids: list[ft.Control] = [ft.Text(text, size=16, weight=ft.FontWeight.W_600, color=Palette.TEXT)]
+    kids: list[ft.Control] = [ft.Text(text, size=15, weight=ft.FontWeight.W_600, color=Palette.TEXT)]
     if sub:
         kids.append(ft.Text(sub, size=12, color=Palette.SUBTLE))
     return ft.Column(kids, spacing=2)
+
+
+def _icon_badge(icon: Any, color: str, tint: str, size: int = 32) -> ft.Container:
+    return ft.Container(
+        width=size,
+        height=size,
+        border_radius=ft.BorderRadius.all(max(6, int(size * 0.26))),
+        bgcolor=tint,
+        alignment=ft.Alignment.CENTER,
+        content=ft.Icon(icon, size=int(size * 0.52), color=color),
+    )
+
+
+def _group_header(text: str, trailing: ft.Control | None = None) -> ft.Control:
+    title = ft.Text(
+        text.upper(),
+        size=11,
+        weight=ft.FontWeight.W_600,
+        color=Palette.SUBTLE,
+    )
+    if trailing is None:
+        return ft.Container(
+            padding=ft.Padding.only(left=4, bottom=4),
+            content=title,
+        )
+    return ft.Container(
+        padding=ft.Padding.only(left=4, bottom=4),
+        content=ft.Row(
+            [title, trailing],
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        ),
+    )
+
+
+def _inset_group(rows: list[ft.Control], padding: int = 0) -> ft.Container:
+    spaced: list[ft.Control] = []
+    for idx, row in enumerate(rows):
+        if idx > 0:
+            spaced.append(ft.Divider(height=1, thickness=1, color=_HAIRLINE))
+        spaced.append(row)
+    return ft.Container(
+        padding=ft.Padding.all(padding),
+        bgcolor=Palette.CARD,
+        border=ft.Border.all(1, _CARD_BORDER),
+        border_radius=ft.BorderRadius.all(12),
+        content=ft.Column(spaced, spacing=0),
+    )
+
+
+def _btn_style(
+    radius: int = 8,
+    pad_h: int = 14,
+    pad_v: int = 8,
+    border_color: str | None = None,
+) -> ft.ButtonStyle:
+    kw: dict[str, Any] = {
+        "shape": ft.RoundedRectangleBorder(radius=radius),
+        "padding": ft.Padding.symmetric(horizontal=pad_h, vertical=pad_v),
+    }
+    if border_color is not None:
+        kw["side"] = ft.BorderSide(1, border_color)
+    return ft.ButtonStyle(**kw)
 
 
 def _mmss(sec: float) -> str:
@@ -180,7 +255,7 @@ TAB_ICONS = [
 
 
 class BriefLocalApp:
-    """Gemini-styled cross-device Flet controller for local voice-to-brief & RAG memory."""
+    """Apple Dark HIG cross-device Flet controller for local voice-to-brief & RAG memory."""
 
     def __init__(
         self,
@@ -262,15 +337,20 @@ class BriefLocalApp:
         self.page.bgcolor = Palette.BG
         self.page.padding = 0
         self.page.theme_mode = ft.ThemeMode.DARK
-        self.page.theme = ft.Theme(color_scheme_seed=Palette.PRIMARY, use_material3=True)
+        self.page.theme = ft.Theme(
+            color_scheme_seed=Palette.PRIMARY,
+            use_material3=True,
+            font_family="-apple-system",
+        )
         self.page.on_resized = self._on_page_resized
 
     def _tf(self, **kw: Any) -> ft.TextField:
         base: dict[str, Any] = {
-            "bgcolor": Palette.SURFACE_ALT,
+            "bgcolor": Palette.SIDEBAR,
             "color": Palette.TEXT,
             "border": field_border(),
             "text_size": 14,
+            "content_padding": ft.Padding.symmetric(horizontal=12, vertical=10),
         }
         base.update(kw)
         return ft.TextField(**base)
@@ -284,10 +364,10 @@ class BriefLocalApp:
             bgcolor=ft.Colors.TRANSPARENT,
             color=Palette.TEXT,
             border=ft.NoInputBorder(),
-            content_padding=ft.Padding.symmetric(horizontal=8, vertical=6),
-            hint_text="Paste meeting notes, or tap the mic to record fully offline...",
-            hint_style=ft.TextStyle(color=Palette.SUBTLE, size=15),
-            text_size=15,
+            content_padding=ft.Padding.symmetric(horizontal=6, vertical=6),
+            hint_text="Paste meeting notes, or tap the mic to record offline...",
+            hint_style=ft.TextStyle(color=Palette.SUBTLE, size=14),
+            text_size=14,
             on_change=self._on_notes_change,
         )
         self.counter_text = ft.Text("", size=11, color=Palette.SUBTLE)
@@ -309,12 +389,12 @@ class BriefLocalApp:
 
         self.question_field = ft.TextField(
             hint_text="Ask anything across your past meetings...",
-            hint_style=ft.TextStyle(color=Palette.SUBTLE, size=15),
+            hint_style=ft.TextStyle(color=Palette.SUBTLE, size=14),
             bgcolor=ft.Colors.TRANSPARENT,
             color=Palette.TEXT,
             border=ft.NoInputBorder(),
             content_padding=ft.Padding.symmetric(horizontal=10, vertical=8),
-            text_size=15,
+            text_size=14,
             expand=True,
             on_submit=self._ask_click,
         )
@@ -413,8 +493,9 @@ class BriefLocalApp:
     def _open_import_dialog(self, _e: Any = None) -> None:
         dlg = ft.AlertDialog(
             modal=True,
-            bgcolor=Palette.SIDEBAR,
-            title=ft.Text("Import Local Audio File", size=16, weight=ft.FontWeight.W_600),
+            bgcolor=Palette.CARD,
+            shape=ft.RoundedRectangleBorder(radius=14),
+            title=ft.Text("Import Local Audio File", size=16, weight=ft.FontWeight.W_600, color=Palette.TEXT),
             content=ft.Column(
                 [
                     ft.Text(
@@ -434,6 +515,7 @@ class BriefLocalApp:
                     content="Transcribe File",
                     bgcolor=Palette.PRIMARY,
                     color=Palette.PRIMARY_DARK,
+                    style=_btn_style(),
                     on_click=self._confirm_import_dialog,
                 ),
             ],
@@ -447,8 +529,9 @@ class BriefLocalApp:
     def _open_title_dialog(self, _e: Any = None) -> None:
         dlg = ft.AlertDialog(
             modal=True,
-            bgcolor=Palette.SIDEBAR,
-            title=ft.Text("Save to Meeting Memory", size=16, weight=ft.FontWeight.W_600),
+            bgcolor=Palette.CARD,
+            shape=ft.RoundedRectangleBorder(radius=14),
+            title=ft.Text("Save to Meeting Memory", size=16, weight=ft.FontWeight.W_600, color=Palette.TEXT),
             content=ft.Column([self.title_field], tight=True, width=380),
             actions=[
                 ft.TextButton(content="Cancel", on_click=lambda _: self.page.pop_dialog()),
@@ -456,6 +539,7 @@ class BriefLocalApp:
                     content="Save",
                     bgcolor=Palette.PRIMARY,
                     color=Palette.PRIMARY_DARK,
+                    style=_btn_style(),
                     on_click=self._confirm_save_dialog,
                 ),
             ],
@@ -684,42 +768,75 @@ class BriefLocalApp:
             )
         for m in ms:
             n_act = len(m.structured.get("action_items", []))
+            preview_line = (
+                m.structured.get("summary")
+                or m.brief.replace("\n", " ")[:150]
+                or m.transcript[:150]
+            )
             cards.append(
                 styled_card(
                     ft.Column(
                         [
                             ft.Row(
                                 [
-                                    ft.Text(m.title, size=14, weight=ft.FontWeight.W_600, expand=True),
-                                    pill_badge(f"{n_act} actions", Palette.SURFACE_ALT, Palette.CYAN),
-                                ]
+                                    _icon_badge(ft.Icons.DESCRIPTION_OUTLINED, Palette.PRIMARY, _BLUE_TINT, 30),
+                                    ft.Column(
+                                        [
+                                            ft.Text(
+                                                m.title,
+                                                size=14,
+                                                weight=ft.FontWeight.W_600,
+                                                color=Palette.TEXT,
+                                                max_lines=1,
+                                                overflow=ft.TextOverflow.ELLIPSIS,
+                                            ),
+                                            ft.Text(m.created_at, size=11, color=Palette.SUBTLE),
+                                        ],
+                                        spacing=1,
+                                        expand=True,
+                                    ),
+                                    pill_badge(
+                                        f"{n_act} actions",
+                                        _CYAN_TINT if n_act else Palette.SURFACE_ALT,
+                                        Palette.CYAN if n_act else Palette.MUTED,
+                                    ),
+                                ],
+                                spacing=10,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
                             ),
-                            ft.Text(
-                                m.structured.get("summary")
-                                or m.brief.replace("\n", " ")[:160]
-                                or m.transcript[:160],
-                                size=12,
-                                color=Palette.MUTED,
-                            ),
+                            ft.Text(preview_line, size=12, color=Palette.MUTED, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
+                            ft.Divider(height=1, thickness=1, color=_HAIRLINE),
                             ft.Row(
                                 [
-                                    ft.Text(m.created_at, size=11, color=Palette.SUBTLE, expand=True),
-                                    ft.TextButton(content="Open", on_click=lambda _e, mm=m: self._open_meeting(mm)),
-                                    ft.TextButton(
-                                        content="Export .md", on_click=lambda _e, mm=m: self._export_one(mm)
+                                    ft.FilledButton(
+                                        content="Open in Studio",
+                                        bgcolor=Palette.SURFACE_ALT,
+                                        color=Palette.TEXT,
+                                        style=_btn_style(radius=8, pad_h=12, pad_v=6),
+                                        on_click=lambda _e, mm=m: self._open_meeting(mm),
                                     ),
+                                    ft.OutlinedButton(
+                                        content="Export .md",
+                                        style=_btn_style(radius=8, pad_h=12, pad_v=6, border_color=_CARD_BORDER),
+                                        on_click=lambda _e, mm=m: self._export_one(mm),
+                                    ),
+                                    ft.Container(expand=True),
                                     ft.IconButton(
                                         icon=ft.Icons.DELETE_OUTLINE,
+                                        icon_size=18,
                                         icon_color=Palette.ROSE,
+                                        tooltip="Delete meeting",
                                         on_click=lambda _e, mid=m.id: self._delete_meeting(mid),
                                     ),
-                                ]
+                                ],
+                                spacing=8,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
                             ),
                         ],
-                        spacing=8,
+                        spacing=10,
                     ),
                     padding=16,
-                    radius=16,
+                    radius=12,
                 )
             )
         self.meetings_column.controls = cards
@@ -764,7 +881,10 @@ class BriefLocalApp:
     def _flag_switch(self, key: str, default: bool) -> ft.Switch:
         return ft.Switch(
             value=self.store.get_flag(key, default),
-            active_color=Palette.PRIMARY,
+            active_track_color=Palette.EMERALD,
+            active_color="#FFFFFF",
+            inactive_track_color="#39393D",
+            inactive_thumb_color="#FFFFFF",
             on_change=lambda e, k=key: self._set_flag(k, bool(e.control.value)),
         )
 
@@ -852,12 +972,19 @@ class BriefLocalApp:
 
         dlg = ft.AlertDialog(
             modal=True,
-            bgcolor=Palette.SIDEBAR,
-            title=ft.Text("Add Custom Hugging Face Model", size=16, weight=ft.FontWeight.W_600),
+            bgcolor=Palette.CARD,
+            shape=ft.RoundedRectangleBorder(radius=14),
+            title=ft.Text("Add Custom Hugging Face Model", size=16, weight=ft.FontWeight.W_600, color=Palette.TEXT),
             content=ft.Column([id_f, name_f, repo_f, ft.Row([bits_dd, ram_f], spacing=8)], tight=True, width=420, spacing=10),
             actions=[
                 ft.TextButton(content="Cancel", on_click=lambda _: self.page.pop_dialog()),
-                ft.FilledButton(content="Add Model", bgcolor=Palette.PRIMARY, color=Palette.PRIMARY_DARK, on_click=save_custom),
+                ft.FilledButton(
+                    content="Add Model",
+                    bgcolor=Palette.PRIMARY,
+                    color=Palette.PRIMARY_DARK,
+                    style=_btn_style(),
+                    on_click=save_custom,
+                ),
             ],
         )
         self.page.show_dialog(dlg)
@@ -921,7 +1048,7 @@ class BriefLocalApp:
             self.is_benchmarking = False
             self._render_shell()
 
-    # ---- Gemini Chrome: Top Bar & Sidebar ------------------------------
+    # ---- Apple macOS Sequoia Window Chrome: Top Bar & Sidebar -----------
     def _build_top_bar(self, layout_mode: str) -> ft.Container:
         compact = layout_mode == "mobile"
         variant = self._variant()
@@ -957,17 +1084,31 @@ class BriefLocalApp:
         )
 
         model_menu = ft.PopupMenuButton(
-            bgcolor=Palette.SIDEBAR,
+            bgcolor=Palette.CARD,
             content=ft.Container(
-                padding=ft.Padding.symmetric(horizontal=10, vertical=6),
-                border_radius=ft.BorderRadius.all(10),
-                bgcolor=Palette.SURFACE_ALT,
+                padding=ft.Padding.symmetric(horizontal=10, vertical=5),
+                border_radius=ft.BorderRadius.all(8),
+                bgcolor=Palette.CARD,
+                border=ft.Border.all(1, _CARD_BORDER),
                 content=ft.Row(
                     [
-                        ft.Text(model_label, size=12 if compact else 13, weight=ft.FontWeight.W_500, color=Palette.MUTED),
-                        ft.Icon(ft.Icons.KEYBOARD_ARROW_DOWN, size=16, color=Palette.SUBTLE),
+                        ft.Container(
+                            width=6,
+                            height=6,
+                            border_radius=ft.BorderRadius.all(3),
+                            bgcolor=Palette.PRIMARY,
+                        ),
+                        ft.Text(
+                            model_label,
+                            size=12,
+                            weight=ft.FontWeight.W_500,
+                            color=Palette.TEXT,
+                            max_lines=1,
+                            overflow=ft.TextOverflow.ELLIPSIS,
+                        ),
+                        ft.Icon(ft.Icons.KEYBOARD_ARROW_DOWN, size=15, color=Palette.SUBTLE),
                     ],
-                    spacing=4,
+                    spacing=6,
                     tight=True,
                 ),
             ),
@@ -976,46 +1117,66 @@ class BriefLocalApp:
 
         left_items: list[ft.Control] = []
         if is_compact_width(self.page.width):
-            left_items.append(
-                ft.IconButton(
-                    icon=ft.Icons.ADD_COMMENT_OUTLINED,
-                    icon_color=Palette.MUTED,
-                    tooltip="New brief",
-                    on_click=self._new_brief,
-                )
+            left_items.extend(
+                [
+                    ft.IconButton(
+                        icon=ft.Icons.EDIT_NOTE,
+                        icon_size=20,
+                        icon_color=Palette.PRIMARY,
+                        tooltip="New Brief",
+                        on_click=self._new_brief,
+                    ),
+                    ft.Text("BriefLocal", size=15, weight=ft.FontWeight.W_600, color=Palette.TEXT),
+                    model_menu,
+                ]
             )
-        left_items.extend(
-            [
-                ft.Text("BriefLocal", size=17 if compact else 19, weight=ft.FontWeight.W_500, color=Palette.TEXT),
-                model_menu,
-            ]
-        )
+        else:
+            left_items.extend(
+                [
+                    ft.Text(TABS[self.active_tab], size=15, weight=ft.FontWeight.W_600, color=Palette.TEXT),
+                    model_menu,
+                ]
+            )
 
         has_llm = bool(installed_ids)
-        pill_list: list[ft.Control] = [
-            pill_badge(
-                "On-Device" if has_llm else "Fallback",
-                Palette.SURFACE_ALT,
-                Palette.EMERALD if has_llm else Palette.AMBER,
-            )
-        ]
+        chip_short = self.hw.chip.replace("Apple ", "")
+        status_label_text = "On-Device" if has_llm else "Fallback"
         if not compact:
-            pill_list.append(
-                pill_badge(
-                    f"{self.hw.ram_gb:g} GB {self.hw.chip.replace('Apple ', '')}",
-                    Palette.SURFACE_ALT,
-                    Palette.SUBTLE,
-                )
-            )
-
-        return ft.Container(
-            height=56,
-            padding=ft.Padding.symmetric(horizontal=12 if compact else 18),
-            bgcolor=Palette.BG,
+            status_label_text = f"{status_label_text} · {self.hw.ram_gb:g} GB {chip_short}"
+        status_pill = ft.Container(
+            padding=ft.Padding.symmetric(horizontal=10, vertical=5),
+            bgcolor=Palette.CARD,
+            border=ft.Border.all(1, _CARD_BORDER),
+            border_radius=ft.BorderRadius.all(999),
             content=ft.Row(
                 [
-                    ft.Row(left_items, spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
-                    ft.Row(pill_list, spacing=6, tight=True),
+                    ft.Container(
+                        width=6,
+                        height=6,
+                        border_radius=ft.BorderRadius.all(3),
+                        bgcolor=Palette.EMERALD if has_llm else Palette.AMBER,
+                    ),
+                    ft.Text(
+                        status_label_text,
+                        size=11,
+                        weight=ft.FontWeight.W_500,
+                        color=Palette.MUTED,
+                    ),
+                ],
+                spacing=6,
+                tight=True,
+            ),
+        )
+
+        return ft.Container(
+            height=52,
+            padding=ft.Padding.symmetric(horizontal=12 if compact else 22),
+            bgcolor=Palette.BG,
+            border=ft.Border.only(bottom=ft.BorderSide(1, _HAIRLINE)),
+            content=ft.Row(
+                [
+                    ft.Row(left_items, spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
+                    status_pill,
                 ],
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -1024,13 +1185,80 @@ class BriefLocalApp:
 
     def _build_sidebar(self) -> ft.Container:
         expanded = self.sidebar_expanded
-        width = 252 if expanded else 70
+        width = 240 if expanded else 68
+
+        header_row = (
+            ft.Row(
+                [
+                    ft.Row(
+                        [
+                            sparkle_avatar(24),
+                            ft.Text("BriefLocal", size=14, weight=ft.FontWeight.W_600, color=Palette.TEXT),
+                        ],
+                        spacing=8,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        tight=True,
+                    ),
+                    ft.IconButton(
+                        icon=ft.Icons.VIEW_SIDEBAR_OUTLINED,
+                        icon_size=18,
+                        icon_color=Palette.MUTED,
+                        tooltip="Collapse sidebar",
+                        on_click=self._toggle_sidebar,
+                    ),
+                ],
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            )
+            if expanded
+            else ft.Row(
+                [
+                    ft.IconButton(
+                        icon=ft.Icons.VIEW_SIDEBAR_OUTLINED,
+                        icon_size=18,
+                        icon_color=Palette.MUTED,
+                        tooltip="Expand sidebar",
+                        on_click=self._toggle_sidebar,
+                    )
+                ],
+                alignment=ft.MainAxisAlignment.CENTER,
+            )
+        )
+
+        new_btn = (
+            ft.Container(
+                height=36,
+                padding=ft.Padding.symmetric(horizontal=12),
+                border_radius=ft.BorderRadius.all(8),
+                bgcolor=Palette.PRIMARY,
+                on_click=self._new_brief,
+                content=ft.Row(
+                    [
+                        ft.Icon(ft.Icons.EDIT_NOTE, size=17, color="#FFFFFF"),
+                        ft.Text("New Brief", size=13, weight=ft.FontWeight.W_600, color="#FFFFFF"),
+                    ],
+                    spacing=8,
+                    alignment=ft.MainAxisAlignment.CENTER,
+                ),
+            )
+            if expanded
+            else ft.Container(
+                width=42,
+                height=36,
+                border_radius=ft.BorderRadius.all(8),
+                bgcolor=Palette.PRIMARY,
+                alignment=ft.Alignment.CENTER,
+                tooltip="New Brief",
+                on_click=self._new_brief,
+                content=ft.Icon(ft.Icons.EDIT_NOTE, size=18, color="#FFFFFF"),
+            )
+        )
 
         nav_items: list[ft.Control] = []
         for idx, (label, icon) in enumerate(zip(TABS, TAB_ICONS)):
             active = idx == self.active_tab
             row_controls: list[ft.Control] = [
-                ft.Icon(icon, size=20, color=Palette.ACTIVE_TEXT if active else Palette.MUTED)
+                ft.Icon(icon, size=18, color=Palette.PRIMARY if active else Palette.MUTED)
             ]
             if expanded:
                 row_controls.append(
@@ -1043,14 +1271,14 @@ class BriefLocalApp:
                 )
             nav_items.append(
                 ft.Container(
-                    padding=ft.Padding.symmetric(horizontal=14 if expanded else 12, vertical=10),
-                    border_radius=ft.BorderRadius.all(24),
+                    padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+                    border_radius=ft.BorderRadius.all(8),
                     bgcolor=Palette.ACTIVE_PILL if active else ft.Colors.TRANSPARENT,
                     tooltip=None if expanded else label,
                     on_click=lambda _e, target=idx: self._on_nav_change(target),
                     content=ft.Row(
                         row_controls,
-                        spacing=12,
+                        spacing=10,
                         alignment=ft.MainAxisAlignment.START if expanded else ft.MainAxisAlignment.CENTER,
                     ),
                 )
@@ -1058,17 +1286,17 @@ class BriefLocalApp:
 
         recent_section: list[ft.Control] = []
         if expanded:
-            meetings = self.memory.list_meetings()[:5]
+            meetings = self.memory.list_meetings()[:6]
             recent_section.append(
                 ft.Container(
-                    padding=ft.Padding.only(left=14, top=14, bottom=6),
-                    content=ft.Text("Recent", size=12, weight=ft.FontWeight.W_600, color=Palette.SUBTLE),
+                    padding=ft.Padding.only(left=8, top=14, bottom=4),
+                    content=ft.Text("RECENTS", size=11, weight=ft.FontWeight.W_600, color=Palette.SUBTLE),
                 )
             )
             if not meetings:
                 recent_section.append(
                     ft.Container(
-                        padding=ft.Padding.symmetric(horizontal=14, vertical=6),
+                        padding=ft.Padding.symmetric(horizontal=8, vertical=6),
                         content=ft.Text("No saved meetings yet", size=12, color=Palette.SUBTLE),
                     )
                 )
@@ -1076,58 +1304,38 @@ class BriefLocalApp:
                 for m in meetings:
                     recent_section.append(
                         ft.Container(
-                            padding=ft.Padding.symmetric(horizontal=14, vertical=8),
-                            border_radius=ft.BorderRadius.all(18),
+                            padding=ft.Padding.symmetric(horizontal=8, vertical=6),
+                            border_radius=ft.BorderRadius.all(8),
                             on_click=lambda _e, mm=m: self._open_meeting(mm),
                             content=ft.Row(
                                 [
-                                    ft.Icon(ft.Icons.CHAT_BUBBLE_OUTLINE, size=15, color=Palette.SUBTLE),
+                                    ft.Icon(ft.Icons.DESCRIPTION_OUTLINED, size=14, color=Palette.SUBTLE),
                                     ft.Text(
                                         m.title,
-                                        size=13,
+                                        size=12,
                                         color=Palette.MUTED,
                                         max_lines=1,
                                         overflow=ft.TextOverflow.ELLIPSIS,
                                         expand=True,
                                     ),
                                 ],
-                                spacing=10,
+                                spacing=8,
                             ),
                         )
                     )
 
-        new_btn = (
-            ft.Container(
-                padding=ft.Padding.symmetric(horizontal=16, vertical=11),
-                border_radius=ft.BorderRadius.all(24),
-                bgcolor=Palette.SURFACE_ALT,
-                on_click=self._new_brief,
-                content=ft.Row(
-                    [
-                        ft.Icon(ft.Icons.ADD, size=18, color=Palette.TEXT),
-                        ft.Text("New brief", size=13, weight=ft.FontWeight.W_500, color=Palette.TEXT),
-                    ],
-                    spacing=10,
-                    tight=True,
-                ),
-            )
-            if expanded
-            else ft.IconButton(
-                icon=ft.Icons.ADD,
-                icon_color=Palette.TEXT,
-                bgcolor=Palette.SURFACE_ALT,
-                tooltip="New brief",
-                on_click=self._new_brief,
-            )
-        )
-
         footer = (
             ft.Container(
-                padding=ft.Padding.symmetric(horizontal=14, vertical=8),
+                padding=ft.Padding.only(top=10, left=6, right=6, bottom=2),
+                border=ft.Border.only(top=ft.BorderSide(1, _HAIRLINE)),
                 content=ft.Row(
                     [
-                        ft.Container(width=8, height=8, border_radius=ft.BorderRadius.all(4), bgcolor=Palette.EMERALD),
-                        ft.Text(f"Air-gapped · {len(self.memory.list_meetings())} saved", size=11, color=Palette.SUBTLE),
+                        ft.Container(width=6, height=6, border_radius=ft.BorderRadius.all(3), bgcolor=Palette.EMERALD),
+                        ft.Text(
+                            f"Offline · {len(self.memory.list_meetings())} saved",
+                            size=11,
+                            color=Palette.SUBTLE,
+                        ),
                     ],
                     spacing=8,
                 ),
@@ -1139,93 +1347,88 @@ class BriefLocalApp:
         return ft.Container(
             width=width,
             bgcolor=Palette.SIDEBAR,
+            border=ft.Border.only(right=ft.BorderSide(1, _HAIRLINE)),
             padding=ft.Padding.symmetric(horizontal=10, vertical=12),
             content=ft.Column(
                 [
-                    ft.Row(
-                        [
-                            ft.IconButton(
-                                icon=ft.Icons.MENU,
-                                icon_color=Palette.MUTED,
-                                tooltip="Toggle sidebar",
-                                on_click=self._toggle_sidebar,
-                            ),
-                        ]
-                    ),
-                    ft.Container(padding=ft.Padding.symmetric(vertical=6), content=new_btn),
-                    ft.Column(nav_items, spacing=4),
+                    header_row,
+                    ft.Container(padding=ft.Padding.only(top=6, bottom=6), content=new_btn),
+                    ft.Column(nav_items, spacing=2),
                     ft.Column(recent_section, spacing=2, scroll=ft.ScrollMode.AUTO, expand=True),
                     footer,
                 ],
-                spacing=6,
+                spacing=4,
                 expand=True,
             ),
         )
 
-    # ---- Studio View (Gemini Conversational Canvas + Floating Pill) ----
+    # ---- Studio View (Apple Document Canvas + Refined Dock) -------------
     def _build_hero_state(self) -> ft.Control:
         is_mobile = device_layout_mode(self.page.width) == "mobile"
 
-        def starter_card(title: str, sub: str, icon: Any, tone: str, handler: Any) -> ft.Container:
+        def starter_card(title: str, sub: str, icon: Any, color: str, tint: str, handler: Any) -> ft.Container:
             return styled_card(
-                col={"xs": 12, "sm": 6, "md": 6, "lg": 3},
+                col={"xs": 12, "sm": 6},
                 padding=16,
                 bgcolor=Palette.CARD,
-                border_color=Palette.BORDER,
-                radius=18,
+                border_color=_CARD_BORDER,
+                radius=12,
                 on_click=handler,
                 content=ft.Column(
                     [
-                        ft.Text(title, size=14, weight=ft.FontWeight.W_600, color=Palette.TEXT),
-                        ft.Text(sub, size=12, color=Palette.SUBTLE, max_lines=2),
-                        ft.Container(expand=True),
                         ft.Row(
                             [
-                                ft.Container(
-                                    width=32,
-                                    height=32,
-                                    border_radius=ft.BorderRadius.all(16),
-                                    bgcolor=Palette.BG,
-                                    alignment=ft.Alignment.CENTER,
-                                    content=ft.Icon(icon, size=16, color=tone),
-                                )
+                                _icon_badge(icon, color, tint, 32),
+                                ft.Icon(ft.Icons.CHEVRON_RIGHT, size=16, color=Palette.SUBTLE),
                             ],
-                            alignment=ft.MainAxisAlignment.END,
+                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        ),
+                        ft.Text(title, size=14, weight=ft.FontWeight.W_600, color=Palette.TEXT),
+                        ft.Text(
+                            sub,
+                            size=12,
+                            color=Palette.MUTED,
+                            max_lines=2,
+                            overflow=ft.TextOverflow.ELLIPSIS,
                         ),
                     ],
-                    spacing=6,
-                    height=104 if is_mobile else 112,
+                    spacing=8,
                 ),
             )
 
         cards = ft.ResponsiveRow(
             [
                 starter_card(
-                    "Spoken voice demo",
-                    "Synthesize speech -> INT8 Whisper -> 4-bit MLX",
+                    "Spoken Voice Demo",
+                    "Synthesize local speech → INT8 Whisper → 4-bit MLX brief",
                     ft.Icons.RECORD_VOICE_OVER_OUTLINED,
                     Palette.EMERALD,
+                    _GREEN_TINT,
                     self._sample_click,
                 ),
                 starter_card(
-                    "Q3 launch sync",
-                    "Distill a confidential engineering & legal recap",
+                    "Q3 Launch Sync",
+                    "Distill a confidential engineering & release recap",
                     ft.Icons.SUMMARIZE_OUTLINED,
                     Palette.PRIMARY,
+                    _BLUE_TINT,
                     lambda _: self._load_sample("product_sync"),
                 ),
                 starter_card(
-                    "Risk & blocker radar",
-                    "Extract schedule risks and unresolved questions",
+                    "Risk & Blocker Radar",
+                    "Extract root blockers, trade-offs, and open questions",
                     ft.Icons.WARNING_AMBER_OUTLINED,
                     Palette.AMBER,
+                    _ORANGE_TINT,
                     lambda _: self._pick_sample_and_distill("product_sync", "risk_radar"),
                 ),
                 starter_card(
-                    "Ask past meetings",
-                    "Search across saved transcripts offline",
+                    "Ask Past Meetings",
+                    "Search decisions & quotes across saved SQLite memory",
                     ft.Icons.FORUM_OUTLINED,
                     Palette.CYAN,
+                    _CYAN_TINT,
                     lambda _: self._on_nav_change(1),
                 ),
             ],
@@ -1234,31 +1437,34 @@ class BriefLocalApp:
         )
 
         return ft.Container(
-            padding=ft.Padding.only(top=16 if is_mobile else 36, bottom=20),
+            padding=ft.Padding.only(top=18 if is_mobile else 42, bottom=16),
             content=ft.Column(
                 [
-                    ft.Row(
+                    ft.Column(
                         [
-                            sparkle_avatar(32 if is_mobile else 38),
+                            sparkle_avatar(38 if is_mobile else 46),
                             ft.Text(
-                                "Hello, Kartik",
-                                size=24 if is_mobile else 34,
+                                "BriefLocal Studio",
+                                size=26 if is_mobile else 32,
                                 weight=ft.FontWeight.W_600,
                                 color=Palette.TEXT,
+                                text_align=ft.TextAlign.CENTER,
+                            ),
+                            ft.Text(
+                                "Record a meeting or paste notes — transcribed & distilled entirely on this Mac.",
+                                size=13 if is_mobile else 15,
+                                color=Palette.MUTED,
+                                text_align=ft.TextAlign.CENTER,
                             ),
                         ],
-                        spacing=12,
-                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        spacing=10,
+                        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
-                    ft.Text(
-                        "Record a meeting or drop notes — transcribed & distilled 100% on-device.",
-                        size=14 if is_mobile else 18,
-                        color=Palette.SUBTLE,
-                    ),
-                    ft.Container(height=12),
+                    ft.Container(height=16),
                     cards,
                 ],
-                spacing=10,
+                spacing=8,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
             ),
         )
 
@@ -1271,62 +1477,82 @@ class BriefLocalApp:
             if self.last_stt:
                 r = self.last_stt
                 stt_pills = [
-                    pill_badge(f"Audio {r.audio_duration_sec:.0f}s", Palette.CARD, Palette.TEXT),
-                    pill_badge(f"{r.rtfx:.0f}x RT · INT8 Whisper", Palette.CARD, Palette.EMERALD),
+                    pill_badge(f"{r.audio_duration_sec:.0f}s audio", Palette.SURFACE_ALT, Palette.TEXT),
+                    pill_badge(f"{r.rtfx:.0f}x RT · Whisper", _GREEN_TINT, Palette.EMERALD),
                 ]
             items.append(
-                ft.Row(
-                    [
-                        ft.Container(
-                            width=340 if device_layout_mode(self.page.width) == "mobile" else 640,
-                            padding=ft.Padding.all(14),
-                            bgcolor=Palette.SURFACE_ALT,
-                            border_radius=ft.BorderRadius.all(20),
-                            content=ft.Column(
+                styled_card(
+                    ft.Column(
+                        [
+                            ft.Row(
                                 [
                                     ft.Row(
                                         [
-                                            ft.Text(self.current_title, size=12, weight=ft.FontWeight.W_600, color=Palette.PRIMARY),
-                                            ft.Row(stt_pills, spacing=6, tight=True) if stt_pills else ft.Container(height=0),
+                                            _icon_badge(ft.Icons.DESCRIPTION_OUTLINED, Palette.PRIMARY, _BLUE_TINT, 24),
+                                            ft.Text(
+                                                self.current_title,
+                                                size=13,
+                                                weight=ft.FontWeight.W_600,
+                                                color=Palette.TEXT,
+                                            ),
                                         ],
-                                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                                        wrap=True,
+                                        spacing=8,
+                                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                        tight=True,
                                     ),
-                                    ft.Text(
-                                        notes_preview[:900] + ("..." if len(notes_preview) > 900 else ""),
-                                        size=13,
-                                        color=Palette.TEXT,
-                                    ),
+                                    ft.Row(stt_pills, spacing=6, tight=True) if stt_pills else ft.Container(height=0),
                                 ],
-                                spacing=6,
+                                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                wrap=True,
                             ),
-                        )
-                    ],
-                    alignment=ft.MainAxisAlignment.END,
+                            ft.Divider(height=1, thickness=1, color=_HAIRLINE),
+                            ft.Text(
+                                notes_preview[:900] + ("..." if len(notes_preview) > 900 else ""),
+                                size=13,
+                                color=Palette.MUTED,
+                            ),
+                        ],
+                        spacing=10,
+                    ),
+                    padding=16,
+                    radius=12,
                 )
             )
 
         if self.is_running or self.is_transcribing:
+            spec = self.engine.registry.get(self._variant())
+            active_name = spec.name if spec else self._variant()
             items.append(
-                ft.Row(
-                    [
-                        sparkle_avatar(30),
-                        ft.Column(
-                            [
-                                ft.Text(
-                                    "Transcribing audio with INT8 Whisper..."
-                                    if self.is_transcribing
-                                    else f"Distilling with {(self.engine.registry.get(self._variant()).name if self.engine.registry.get(self._variant()) else self._variant())}...",
-                                    size=14,
-                                    color=Palette.MUTED,
-                                ),
-                                ft.ProgressBar(color=Palette.PRIMARY, bgcolor=Palette.SURFACE_ALT, bar_height=3, width=260),
-                            ],
-                            spacing=8,
-                        ),
-                    ],
-                    spacing=14,
-                    vertical_alignment=ft.CrossAxisAlignment.START,
+                styled_card(
+                    ft.Row(
+                        [
+                            sparkle_avatar(28),
+                            ft.Column(
+                                [
+                                    ft.Text(
+                                        "Transcribing audio with INT8 Whisper..."
+                                        if self.is_transcribing
+                                        else f"Distilling with {active_name}...",
+                                        size=13,
+                                        weight=ft.FontWeight.W_500,
+                                        color=Palette.TEXT,
+                                    ),
+                                    ft.ProgressBar(
+                                        color=Palette.PRIMARY,
+                                        bgcolor=Palette.SURFACE_ALT,
+                                        bar_height=3,
+                                        border_radius=ft.BorderRadius.all(4),
+                                    ),
+                                ],
+                                spacing=8,
+                                expand=True,
+                            ),
+                        ],
+                        spacing=12,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                    padding=16,
+                    radius=12,
                 )
             )
 
@@ -1343,111 +1569,142 @@ class BriefLocalApp:
             )
             telemetry_text = f"{r.model_label} · {r.tokens_per_sec:.0f} tok/s · {r.latency_sec:.1f}s"
             if r.peak_memory_mb > 0:
-                telemetry_text += f" · {r.peak_memory_mb:.0f} MB RAM"
+                telemetry_text += f" · {r.peak_memory_mb:.0f} MB"
 
             extra_notes: list[ft.Control] = []
             if r.grounding_summary:
-                extra_notes.append(pill_badge(r.grounding_summary, Palette.SURFACE_ALT, Palette.EMERALD))
+                extra_notes.append(pill_badge(r.grounding_summary, _GREEN_TINT, Palette.EMERALD))
             if r.backend == "fallback":
                 extra_notes.append(
-                    pill_badge("Rule-based preview (MLX weights unavailable)", Palette.SURFACE_ALT, Palette.AMBER)
+                    pill_badge("Rule-based preview (MLX weights unavailable)", _ORANGE_TINT, Palette.AMBER)
                 )
             if r.truncated_input:
-                extra_notes.append(pill_badge("Long input truncated to fit local context cap", Palette.SURFACE_ALT, Palette.AMBER))
+                extra_notes.append(pill_badge("Long input capped to context limit", _ORANGE_TINT, Palette.AMBER))
 
             items.append(
-                ft.Row(
+                ft.Column(
                     [
-                        sparkle_avatar(30),
-                        ft.Column(
-                            [
-                                ft.Row(
-                                    [
-                                        ft.Text(
-                                            WORKFLOW_MODES[self.selected_mode].name,
-                                            size=12,
-                                            weight=ft.FontWeight.W_600,
-                                            color=Palette.CYAN,
-                                        ),
-                                        *extra_notes,
-                                    ],
-                                    spacing=8,
-                                    wrap=True,
-                                ),
-                                body,
-                                ft.Text(telemetry_text, size=11, color=Palette.SUBTLE),
-                                ft.Row(
-                                    [
-                                        ft.IconButton(
-                                            icon=ft.Icons.CONTENT_COPY,
-                                            icon_size=17,
-                                            icon_color=Palette.MUTED,
-                                            tooltip="Copy brief",
-                                            on_click=self._copy_output_click,
-                                        ),
-                                        ft.IconButton(
-                                            icon=ft.Icons.DESCRIPTION_OUTLINED,
-                                            icon_size=17,
-                                            icon_color=Palette.MUTED,
-                                            tooltip="Copy Markdown report",
-                                            on_click=self._copy_md_click,
-                                        ),
-                                        ft.TextButton(
-                                            content="Save to memory",
-                                            icon=ft.Icons.BOOKMARK_ADD_OUTLINED,
-                                            on_click=self._open_title_dialog,
-                                        ),
-                                        ft.TextButton(
-                                            content="Raw" if not self.show_raw else "Preview",
-                                            on_click=self._toggle_raw,
-                                        ),
-                                    ],
-                                    spacing=2,
-                                    wrap=True,
-                                ),
-                                ft.Text(AI_VERIFICATION_DISCLAIMER, size=10, color=Palette.SUBTLE),
-                            ],
-                            spacing=8,
-                            expand=True,
+                        styled_card(
+                            ft.Column(
+                                [
+                                    ft.Row(
+                                        [
+                                            ft.Row(
+                                                [
+                                                    sparkle_avatar(24),
+                                                    ft.Text(
+                                                        WORKFLOW_MODES[self.selected_mode].name,
+                                                        size=13,
+                                                        weight=ft.FontWeight.W_600,
+                                                        color=Palette.TEXT,
+                                                    ),
+                                                ],
+                                                spacing=8,
+                                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                                tight=True,
+                                            ),
+                                            ft.Row(extra_notes, spacing=6, wrap=True, tight=True),
+                                        ],
+                                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                        wrap=True,
+                                    ),
+                                    ft.Divider(height=1, thickness=1, color=_HAIRLINE),
+                                    body,
+                                    ft.Divider(height=1, thickness=1, color=_HAIRLINE),
+                                    ft.Row(
+                                        [
+                                            ft.Row(
+                                                [
+                                                    ft.OutlinedButton(
+                                                        content="Copy",
+                                                        icon=ft.Icons.CONTENT_COPY,
+                                                        style=_btn_style(radius=8, pad_h=10, pad_v=6, border_color=_CARD_BORDER),
+                                                        on_click=self._copy_output_click,
+                                                    ),
+                                                    ft.OutlinedButton(
+                                                        content="Markdown",
+                                                        icon=ft.Icons.DESCRIPTION_OUTLINED,
+                                                        style=_btn_style(radius=8, pad_h=10, pad_v=6, border_color=_CARD_BORDER),
+                                                        on_click=self._copy_md_click,
+                                                    ),
+                                                    ft.FilledButton(
+                                                        content="Save to Memory",
+                                                        icon=ft.Icons.BOOKMARK_ADD_OUTLINED,
+                                                        bgcolor=Palette.SURFACE_ALT,
+                                                        color=Palette.TEXT,
+                                                        style=_btn_style(radius=8, pad_h=12, pad_v=6),
+                                                        on_click=self._open_title_dialog,
+                                                    ),
+                                                    ft.TextButton(
+                                                        content="Raw" if not self.show_raw else "Preview",
+                                                        on_click=self._toggle_raw,
+                                                    ),
+                                                ],
+                                                spacing=6,
+                                                wrap=True,
+                                                tight=True,
+                                            ),
+                                            ft.Text(telemetry_text, size=11, color=Palette.SUBTLE),
+                                        ],
+                                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                        wrap=True,
+                                    ),
+                                ],
+                                spacing=12,
+                            ),
+                            padding=20,
+                            radius=12,
+                            border_color=Palette.BORDER,
+                        ),
+                        ft.Container(
+                            padding=ft.Padding.only(left=4),
+                            content=ft.Text(AI_VERIFICATION_DISCLAIMER, size=10, color=Palette.SUBTLE),
                         ),
                     ],
-                    spacing=14,
-                    vertical_alignment=ft.CrossAxisAlignment.START,
+                    spacing=6,
                 )
             )
 
         if self.last_structured:
             st = self.last_structured
             st_rows: list[ft.Control] = [
-                ft.Text("Extracted Structure (Saved to Memory)", size=13, weight=ft.FontWeight.W_600, color=Palette.CYAN)
+                ft.Row(
+                    [
+                        _icon_badge(ft.Icons.CHECK_CIRCLE_OUTLINE, Palette.EMERALD, _GREEN_TINT, 24),
+                        ft.Text("Saved Structure", size=13, weight=ft.FontWeight.W_600, color=Palette.TEXT),
+                    ],
+                    spacing=8,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
             ]
             if st.get("summary"):
                 st_rows.append(ft.Text(st["summary"], size=12, color=Palette.MUTED))
             for a in st.get("action_items", []):
                 who = f"{a['owner']}: " if a.get("owner") else ""
                 due = f" · due {a['due']}" if a.get("due") else ""
-                st_rows.append(ft.Text(f"☐ {who}{a['task']}{due}", size=12, color=Palette.TEXT))
+                st_rows.append(ft.Text(f"☐  {who}{a['task']}{due}", size=12, color=Palette.TEXT))
             for rk in st.get("risks", []):
-                st_rows.append(ft.Text(f"⚠ {rk}", size=12, color=Palette.AMBER))
-            items.append(styled_card(ft.Column(st_rows, spacing=6), padding=16, radius=18))
+                st_rows.append(ft.Text(f"⚠  {rk}", size=12, color=Palette.AMBER))
+            items.append(styled_card(ft.Column(st_rows, spacing=8), padding=16, radius=12))
 
-        return ft.Column(items, spacing=20)
+        return ft.Column(items, spacing=14)
 
-    def _build_floating_composer(self) -> ft.Container:
+    def _build_floating_composer(self) -> ft.Control:
         rec = self.recorder.is_recording
         busy = self.is_running or self.is_transcribing
         mode_label = WORKFLOW_MODES[self.selected_mode].short_label
 
         plus_menu = ft.PopupMenuButton(
-            bgcolor=Palette.SIDEBAR,
+            bgcolor=Palette.CARD,
             tooltip="Add audio or sample",
             content=ft.Container(
-                width=36,
-                height=36,
-                border_radius=ft.BorderRadius.all(18),
+                width=32,
+                height=32,
+                border_radius=ft.BorderRadius.all(8),
                 bgcolor=Palette.SURFACE_ALT,
                 alignment=ft.Alignment.CENTER,
-                content=ft.Icon(ft.Icons.ADD, size=19, color=Palette.TEXT),
+                content=ft.Icon(ft.Icons.ADD, size=18, color=Palette.TEXT),
             ),
             items=[
                 ft.PopupMenuItem(
@@ -1474,17 +1731,18 @@ class BriefLocalApp:
         )
 
         mode_menu = ft.PopupMenuButton(
-            bgcolor=Palette.SIDEBAR,
+            bgcolor=Palette.CARD,
             tooltip="Switch workflow mode",
             content=ft.Container(
-                padding=ft.Padding.symmetric(horizontal=12, vertical=7),
-                border_radius=ft.BorderRadius.all(18),
+                height=32,
+                padding=ft.Padding.symmetric(horizontal=10),
+                border_radius=ft.BorderRadius.all(8),
                 bgcolor=Palette.SURFACE_ALT,
                 content=ft.Row(
                     [
-                        ft.Icon(ft.Icons.TUNE, size=15, color=Palette.PRIMARY),
+                        ft.Icon(ft.Icons.TUNE, size=14, color=Palette.PRIMARY),
                         ft.Text(mode_label, size=12, weight=ft.FontWeight.W_500, color=Palette.TEXT),
-                        ft.Icon(ft.Icons.KEYBOARD_ARROW_DOWN, size=15, color=Palette.SUBTLE),
+                        ft.Icon(ft.Icons.KEYBOARD_ARROW_DOWN, size=14, color=Palette.SUBTLE),
                     ],
                     spacing=5,
                     tight=True,
@@ -1500,26 +1758,32 @@ class BriefLocalApp:
             ],
         )
 
-        mic_btn = ft.IconButton(
-            icon=ft.Icons.STOP_CIRCLE if rec else ft.Icons.MIC_NONE,
-            icon_color=Palette.ROSE if rec else Palette.TEXT,
-            bgcolor=Palette.SURFACE_ALT,
+        mic_btn = ft.Container(
+            width=34,
+            height=34,
+            border_radius=ft.BorderRadius.all(8),
+            bgcolor=_RED_TINT if rec else Palette.SURFACE_ALT,
+            alignment=ft.Alignment.CENTER,
             tooltip="Stop & transcribe" if rec else "Record meeting offline",
-            disabled=busy and not rec,
-            on_click=self._toggle_record,
+            on_click=None if (busy and not rec) else self._toggle_record,
+            content=ft.Icon(
+                ft.Icons.STOP_CIRCLE if rec else ft.Icons.MIC_NONE,
+                size=18,
+                color=Palette.ROSE if rec else Palette.TEXT,
+            ),
         )
 
         send_btn = ft.Container(
-            width=38,
-            height=38,
-            border_radius=ft.BorderRadius.all(19),
+            width=34,
+            height=34,
+            border_radius=ft.BorderRadius.all(17),
             bgcolor=Palette.SURFACE_ALT if busy else Palette.PRIMARY,
             alignment=ft.Alignment.CENTER,
             tooltip="Distill on-device",
             on_click=None if busy else self._distill_click,
             content=ft.Icon(
                 ft.Icons.HOURGLASS_TOP if busy else ft.Icons.ARROW_UPWARD,
-                size=19,
+                size=18,
                 color=Palette.SUBTLE if busy else Palette.PRIMARY_DARK,
             ),
         )
@@ -1529,14 +1793,14 @@ class BriefLocalApp:
             composer_children.append(
                 ft.Container(
                     padding=ft.Padding.symmetric(horizontal=12, vertical=8),
-                    bgcolor=Palette.SURFACE_ALT,
-                    border_radius=ft.BorderRadius.all(14),
+                    bgcolor=_RED_TINT,
+                    border_radius=ft.BorderRadius.all(10),
                     content=ft.Row(
                         [
-                            ft.Container(width=10, height=10, border_radius=ft.BorderRadius.all(5), bgcolor=Palette.ROSE),
+                            ft.Container(width=8, height=8, border_radius=ft.BorderRadius.all(4), bgcolor=Palette.ROSE),
                             self.timer_text,
                             self.level_bar,
-                            ft.TextButton(content="Stop & transcribe", on_click=self._toggle_record),
+                            ft.TextButton(content="Stop", on_click=self._toggle_record),
                         ],
                         spacing=10,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -1571,11 +1835,11 @@ class BriefLocalApp:
         return ft.Column(
             [
                 ft.Container(
-                    padding=ft.Padding.symmetric(horizontal=14, vertical=10),
-                    bgcolor=Palette.SIDEBAR,
-                    border=ft.Border.all(1, Palette.ROSE if rec else Palette.BORDER),
-                    border_radius=ft.BorderRadius.all(26),
-                    shadow=ft.BoxShadow(blur_radius=18, color="#40000000", offset=ft.Offset(0, 6)),
+                    padding=ft.Padding.symmetric(horizontal=12, vertical=10),
+                    bgcolor=Palette.CARD,
+                    border=ft.Border.all(1, Palette.ROSE if rec else _BORDER_STRONG),
+                    border_radius=ft.BorderRadius.all(16),
+                    shadow=ft.BoxShadow(blur_radius=20, color="#33000000", offset=ft.Offset(0, 4)),
                     content=ft.Column(composer_children, spacing=6),
                 ),
                 ft.Row(
@@ -1600,7 +1864,7 @@ class BriefLocalApp:
             expand=True,
             alignment=ft.Alignment.TOP_CENTER,
             content=ft.Container(
-                width=840,
+                width=820,
                 expand=True,
                 content=ft.Column(
                     [
@@ -1613,7 +1877,7 @@ class BriefLocalApp:
             ),
         )
 
-    # ---- Ask Memory View (Gemini Q&A Canvas) ---------------------------
+    # ---- Ask Memory View (Apple Q&A Sheet) ------------------------------
     def _ask_view(self) -> ft.Control:
         n = len(self.memory.list_meetings())
         thread: list[ft.Control] = []
@@ -1621,17 +1885,20 @@ class BriefLocalApp:
         if self.last_answer is None and not self.is_asking:
             thread.append(
                 ft.Container(
-                    padding=ft.Padding.only(top=48, bottom=20),
+                    padding=ft.Padding.only(top=52, bottom=20),
                     content=ft.Column(
                         [
-                            ft.Row([sparkle_avatar(34), ft.Text("Ask your past meetings", size=28, weight=ft.FontWeight.W_600)]),
+                            _icon_badge(ft.Icons.FORUM_OUTLINED, Palette.PRIMARY, _BLUE_TINT, 48),
+                            ft.Text("Ask Past Meetings", size=28, weight=ft.FontWeight.W_600, color=Palette.TEXT),
                             ft.Text(
-                                f"Offline SQLite FTS5 + local Qwen2.5 RAG across {n} saved meeting(s).",
-                                size=15,
-                                color=Palette.SUBTLE,
+                                f"Offline SQLite FTS5 + local LLM search across {n} saved meeting(s).",
+                                size=14,
+                                color=Palette.MUTED,
+                                text_align=ft.TextAlign.CENTER,
                             ),
                         ],
-                        spacing=8,
+                        spacing=10,
+                        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
                 )
             )
@@ -1642,60 +1909,67 @@ class BriefLocalApp:
                     ft.Row(
                         [
                             ft.Container(
-                                padding=ft.Padding.symmetric(horizontal=18, vertical=12),
-                                bgcolor=Palette.SURFACE_ALT,
-                                border_radius=ft.BorderRadius.all(20),
-                                content=ft.Text(a.question, size=14, color=Palette.TEXT),
+                                padding=ft.Padding.symmetric(horizontal=16, vertical=10),
+                                bgcolor=Palette.PRIMARY,
+                                border_radius=ft.BorderRadius.all(16),
+                                content=ft.Text(a.question, size=14, color="#FFFFFF"),
                             )
                         ],
                         alignment=ft.MainAxisAlignment.END,
                     )
                 )
                 src_pills = [
-                    pill_badge(f"[{i}] {h.title} · {h.created_at}", Palette.SURFACE_ALT, Palette.CYAN)
+                    pill_badge(f"[{i}] {h.title} · {h.created_at}", _CYAN_TINT, Palette.CYAN)
                     for i, h in enumerate(a.sources, 1)
                 ]
                 thread.append(
-                    ft.Row(
-                        [
-                            sparkle_avatar(30),
-                            ft.Column(
-                                [
-                                    pill_badge(f"Source: {a.backend}", Palette.SURFACE_ALT, Palette.MUTED),
-                                    ft.Markdown(
-                                        a.text,
-                                        selectable=True,
-                                        extension_set=ft.MarkdownExtensionSet.GITHUB_FLAVORED,
-                                    ),
-                                    ft.Row(src_pills, wrap=True, spacing=6),
-                                ],
-                                spacing=10,
-                                expand=True,
-                            ),
-                        ],
-                        spacing=14,
-                        vertical_alignment=ft.CrossAxisAlignment.START,
+                    styled_card(
+                        ft.Column(
+                            [
+                                ft.Row(
+                                    [
+                                        sparkle_avatar(24),
+                                        ft.Text("Memory Answer", size=13, weight=ft.FontWeight.W_600, color=Palette.TEXT),
+                                        ft.Container(expand=True),
+                                        pill_badge(f"Source: {a.backend}", Palette.SURFACE_ALT, Palette.MUTED),
+                                    ],
+                                    spacing=8,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                ),
+                                ft.Divider(height=1, thickness=1, color=_HAIRLINE),
+                                ft.Markdown(
+                                    a.text,
+                                    selectable=True,
+                                    extension_set=ft.MarkdownExtensionSet.GITHUB_FLAVORED,
+                                ),
+                                ft.Row(src_pills, wrap=True, spacing=6) if src_pills else ft.Container(height=0),
+                            ],
+                            spacing=10,
+                        ),
+                        padding=18,
+                        radius=12,
                     )
                 )
 
         ask_pill = ft.Container(
-            padding=ft.Padding.symmetric(horizontal=14, vertical=8),
-            bgcolor=Palette.SIDEBAR,
-            border=ft.Border.all(1, Palette.BORDER),
-            border_radius=ft.BorderRadius.all(26),
+            padding=ft.Padding.symmetric(horizontal=12, vertical=8),
+            bgcolor=Palette.CARD,
+            border=ft.Border.all(1, _BORDER_STRONG),
+            border_radius=ft.BorderRadius.all(16),
+            shadow=ft.BoxShadow(blur_radius=18, color="#33000000", offset=ft.Offset(0, 4)),
             content=ft.Row(
                 [
                     self.question_field,
                     ft.Container(
-                        width=38,
-                        height=38,
-                        border_radius=ft.BorderRadius.all(19),
+                        width=34,
+                        height=34,
+                        border_radius=ft.BorderRadius.all(17),
                         bgcolor=Palette.SURFACE_ALT if self.is_asking else Palette.PRIMARY,
                         alignment=ft.Alignment.CENTER,
                         on_click=None if self.is_asking else self._ask_click,
                         content=ft.Icon(
                             ft.Icons.HOURGLASS_TOP if self.is_asking else ft.Icons.ARROW_UPWARD,
-                            size=19,
+                            size=18,
                             color=Palette.SUBTLE if self.is_asking else Palette.PRIMARY_DARK,
                         ),
                     ),
@@ -1708,11 +1982,11 @@ class BriefLocalApp:
             expand=True,
             alignment=ft.Alignment.TOP_CENTER,
             content=ft.Container(
-                width=840,
+                width=820,
                 expand=True,
                 content=ft.Column(
                     [
-                        ft.Column(thread, spacing=18, scroll=ft.ScrollMode.AUTO, expand=True),
+                        ft.Column(thread, spacing=16, scroll=ft.ScrollMode.AUTO, expand=True),
                         ask_pill,
                     ],
                     spacing=12,
@@ -1721,7 +1995,7 @@ class BriefLocalApp:
             ),
         )
 
-    # ---- Meetings / Quant Lab / Settings (Clean Centered Cards) --------
+    # ---- Meetings / Quant Lab / Settings (macOS Grouped Surfaces) -----
     def _meetings_view(self) -> ft.Control:
         self._refresh_meetings()
         actions = self.memory.open_action_items()
@@ -1733,6 +2007,7 @@ class BriefLocalApp:
                 ft.Checkbox(
                     label=f"{who}{it['task']}{due} ({it['title']})",
                     value=False,
+                    active_color=Palette.PRIMARY,
                     on_change=lambda e, i=it["id"]: self._toggle_action(i, bool(e.control.value)),
                 )
             )
@@ -1743,34 +2018,26 @@ class BriefLocalApp:
             expand=True,
             alignment=ft.Alignment.TOP_CENTER,
             content=ft.Container(
-                width=880,
+                width=860,
                 expand=True,
                 content=ft.Column(
                     [
-                        styled_card(ft.Column([section_title("Open action items"), *act_rows], spacing=6)),
-                        styled_card(
-                            ft.Column(
-                                [
-                                    ft.Row(
-                                        [
-                                            section_title("Saved Meetings", "Local SQLite FTS5 memory (~/.brieflocal)"),
-                                            ft.OutlinedButton(
-                                                content="Export all to Obsidian (.md)",
-                                                icon=ft.Icons.DOWNLOAD,
-                                                on_click=self._export_all,
-                                            ),
-                                        ],
-                                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                                        wrap=True,
-                                    ),
-                                    self.vault_search_field,
-                                ],
-                                spacing=12,
-                            )
+                        _group_header("Open Action Items"),
+                        styled_card(ft.Column(act_rows, spacing=4), padding=16, radius=12),
+                        ft.Container(height=4),
+                        _group_header(
+                            "Saved Meetings · ~/.brieflocal",
+                            trailing=ft.OutlinedButton(
+                                content="Export All (.md)",
+                                icon=ft.Icons.DOWNLOAD,
+                                style=_btn_style(radius=8, pad_h=12, pad_v=6, border_color=_CARD_BORDER),
+                                on_click=self._export_all,
+                            ),
                         ),
+                        self.vault_search_field,
                         self.meetings_column,
                     ],
-                    spacing=14,
+                    spacing=10,
                     scroll=ft.ScrollMode.AUTO,
                     expand=True,
                 ),
@@ -1788,11 +2055,16 @@ class BriefLocalApp:
                             col={"xs": 12, "md": 8},
                             spacing=4,
                             controls=[
-                                ft.Text("Quantization Lab — BF16 vs. 8-bit vs. 4-bit", size=17, weight=ft.FontWeight.W_600),
                                 ft.Text(
-                                    "Apple Silicon Metal benchmarks (`Qwen2.5-0.5B-Instruct`, MLX group-64).",
+                                    "Quantization Lab",
+                                    size=18,
+                                    weight=ft.FontWeight.W_600,
+                                    color=Palette.TEXT,
+                                ),
+                                ft.Text(
+                                    "Apple Silicon Metal benchmarks — BF16 vs. 8-bit vs. 4-bit (MLX group-64).",
                                     size=12,
-                                    color=Palette.SUBTLE,
+                                    color=Palette.MUTED,
                                 ),
                             ],
                         ),
@@ -1800,17 +2072,20 @@ class BriefLocalApp:
                             col={"xs": 12, "md": 4},
                             alignment=ft.Alignment.CENTER_RIGHT,
                             content=ft.FilledButton(
-                                content="Benchmarking..." if self.is_benchmarking else "Run live speed test",
+                                content="Benchmarking..." if self.is_benchmarking else "Run Live Speed Test",
                                 icon=ft.Icons.SPEED,
                                 bgcolor=Palette.PRIMARY,
                                 color=Palette.PRIMARY_DARK,
+                                style=_btn_style(radius=8),
                                 disabled=busy,
                                 on_click=self._speed_test,
                             ),
                         ),
                     ],
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                )
+                ),
+                padding=18,
+                radius=12,
             )
         ]
 
@@ -1820,14 +2095,18 @@ class BriefLocalApp:
                 styled_card(
                     ft.Row(
                         [
-                            pill_badge(r.model_label, Palette.SURFACE_ALT, Palette.CYAN),
-                            pill_badge(f"{r.tokens_per_sec:.1f} tok/s", Palette.SURFACE_ALT, Palette.EMERALD),
-                            pill_badge(f"{r.latency_sec:.2f}s", Palette.SURFACE_ALT, Palette.TEXT),
-                            pill_badge(f"Peak {r.peak_memory_mb:.0f} MB", Palette.SURFACE_ALT, Palette.AMBER),
+                            _icon_badge(ft.Icons.BOLT, Palette.EMERALD, _GREEN_TINT, 28),
+                            pill_badge(r.model_label, Palette.SURFACE_ALT, Palette.TEXT),
+                            pill_badge(f"{r.tokens_per_sec:.1f} tok/s", _GREEN_TINT, Palette.EMERALD),
+                            pill_badge(f"{r.latency_sec:.2f}s", Palette.SURFACE_ALT, Palette.MUTED),
+                            pill_badge(f"Peak {r.peak_memory_mb:.0f} MB", _ORANGE_TINT, Palette.AMBER),
                         ],
                         wrap=True,
-                        spacing=6,
+                        spacing=8,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
+                    padding=14,
+                    radius=12,
                     border_color=Palette.EMERALD,
                 )
             )
@@ -1840,27 +2119,68 @@ class BriefLocalApp:
             cards = []
             for r in valid:
                 bits = int(r.get("bits", 4))
-                tone = Palette.EMERALD if bits == 4 else Palette.CYAN if bits == 8 else Palette.MUTED
+                tone = Palette.EMERALD if bits == 4 else Palette.PRIMARY if bits == 8 else Palette.MUTED
+                tint = _GREEN_TINT if bits == 4 else _BLUE_TINT if bits == 8 else Palette.SURFACE_ALT
                 d, t = float(r.get("disk_size_mb", 0)), float(r.get("tokens_per_sec", 0))
                 cards.append(
                     styled_card(
                         col={"xs": 12, "md": 4},
-                        border_color=tone if bits == 4 else Palette.BORDER,
+                        padding=18,
+                        radius=12,
+                        border_color=Palette.EMERALD if bits == 4 else _CARD_BORDER,
                         content=ft.Column(
                             [
                                 ft.Row(
                                     [
-                                        ft.Text(str(r.get("label", f"{bits}-bit")), size=14, weight=ft.FontWeight.W_600, expand=True),
-                                        pill_badge(f"{bits}-bit", Palette.SURFACE_ALT, tone),
-                                    ]
+                                        ft.Text(
+                                            str(r.get("label", f"{bits}-bit")),
+                                            size=14,
+                                            weight=ft.FontWeight.W_600,
+                                            color=Palette.TEXT,
+                                            expand=True,
+                                        ),
+                                        pill_badge(f"{bits}-bit", tint, tone),
+                                    ],
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
                                 ),
-                                ft.Text(f"Disk {d:.0f} MB ({float(r.get('compression_ratio', 1)):.2f}x smaller)", size=12),
-                                ft.ProgressBar(value=min(1.0, d / mx_d), color=tone, bgcolor=Palette.SURFACE_ALT, bar_height=6),
-                                ft.Text(f"{t:.0f} tok/s ({float(r.get('speedup_vs_fp16', 1)):.2f}x)", size=12, color=Palette.CYAN),
-                                ft.ProgressBar(value=min(1.0, t / mx_t), color=Palette.CYAN, bgcolor=Palette.SURFACE_ALT, bar_height=6),
-                                ft.Text(f"Peak RAM {float(r.get('peak_memory_mb', 0)):.0f} MB", size=12, color=Palette.AMBER),
+                                ft.Text(f"{t:.1f}", size=26, weight=ft.FontWeight.W_600, color=Palette.TEXT),
+                                ft.Text(
+                                    f"tokens/sec · {float(r.get('speedup_vs_fp16', 1)):.2f}x baseline",
+                                    size=11,
+                                    color=Palette.SUBTLE,
+                                ),
+                                ft.ProgressBar(
+                                    value=min(1.0, t / mx_t),
+                                    color=tone,
+                                    bgcolor=Palette.SURFACE_ALT,
+                                    bar_height=4,
+                                    border_radius=ft.BorderRadius.all(4),
+                                ),
+                                ft.Divider(height=1, thickness=1, color=_HAIRLINE),
+                                ft.Row(
+                                    [
+                                        ft.Text(
+                                            f"Disk {d:.0f} MB ({float(r.get('compression_ratio', 1)):.2f}x)",
+                                            size=11,
+                                            color=Palette.MUTED,
+                                        ),
+                                        ft.Text(
+                                            f"{float(r.get('peak_memory_mb', 0)):.0f} MB RAM",
+                                            size=11,
+                                            color=Palette.SUBTLE,
+                                        ),
+                                    ],
+                                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                ),
+                                ft.ProgressBar(
+                                    value=min(1.0, d / mx_d),
+                                    color=Palette.SUBTLE,
+                                    bgcolor=Palette.SURFACE_ALT,
+                                    bar_height=4,
+                                    border_radius=ft.BorderRadius.all(4),
+                                ),
                             ],
-                            spacing=6,
+                            spacing=8,
                         ),
                     )
                 )
@@ -1868,7 +2188,9 @@ class BriefLocalApp:
         else:
             out.append(
                 styled_card(
-                    ft.Text("No benchmark yet: run `uv run python src/brieflocal/quantize.py`.", size=13, color=Palette.MUTED)
+                    ft.Text("No benchmark yet: run `uv run python src/brieflocal/quantize.py`.", size=13, color=Palette.MUTED),
+                    padding=16,
+                    radius=12,
                 )
             )
 
@@ -1876,71 +2198,107 @@ class BriefLocalApp:
             expand=True,
             alignment=ft.Alignment.TOP_CENTER,
             content=ft.Container(
-                width=880,
+                width=860,
                 expand=True,
-                content=ft.Column(out, spacing=14, scroll=ft.ScrollMode.AUTO, expand=True),
+                content=ft.Column(out, spacing=12, scroll=ft.ScrollMode.AUTO, expand=True),
             ),
         )
 
     def _settings_view(self) -> ft.Control:
         prefs = self.store.get_model_prefs(self.engine.registry)
-        auto = self.store.get_flag("autotune", True)
         active_canon = resolve_model_id(self._variant())
         self.max_tokens_label.value = f"Max output tokens: {prefs.max_tokens}"
         self.temperature_label.value = f"Temperature: {prefs.temperature:.2f}"
 
-        hw_card = styled_card(
-            ft.Column(
-                [
-                    section_title("Per-Device Hardware Auto-Tuner", "Balances RAM, CPU cores, and battery life"),
-                    ft.Row(
+        hw_group = _inset_group(
+            [
+                ft.Container(
+                    padding=ft.Padding.symmetric(horizontal=16, vertical=12),
+                    content=ft.Row(
                         [
-                            pill_badge(self.hw.chip, Palette.SURFACE_ALT, Palette.TEXT),
-                            pill_badge(f"{self.hw.ram_gb:g} GB RAM · {self.hw.cpu_cores} cores", Palette.SURFACE_ALT, Palette.CYAN),
+                            _icon_badge(ft.Icons.MEMORY, Palette.PRIMARY, _BLUE_TINT, 32),
+                            ft.Column(
+                                [
+                                    ft.Text(
+                                        f"{self.hw.chip} · {self.hw.ram_gb:g} GB RAM · {self.hw.cpu_cores} cores",
+                                        size=13,
+                                        weight=ft.FontWeight.W_600,
+                                        color=Palette.TEXT,
+                                    ),
+                                    ft.Text(
+                                        f"Plan: LLM {self.plan.llm_variant}, Whisper {self.plan.stt_model}, "
+                                        f"cap {self.plan.max_input_chars} chars ({self.plan.reason})",
+                                        size=11,
+                                        color=Palette.MUTED,
+                                    ),
+                                ],
+                                spacing=2,
+                                expand=True,
+                            ),
                             pill_badge(
-                                "AC power" if self.hw.on_ac_power else f"Battery {self.hw.battery_pct}%",
-                                Palette.SURFACE_ALT,
+                                "AC Power" if self.hw.on_ac_power else f"Battery {self.hw.battery_pct}%",
+                                _GREEN_TINT if self.hw.on_ac_power else _ORANGE_TINT,
                                 Palette.EMERALD if self.hw.on_ac_power else Palette.AMBER,
                             ),
-                            pill_badge(f"Layout: {device_layout_mode(self.page.width)}", Palette.SURFACE_ALT, Palette.MUTED),
                         ],
-                        wrap=True,
-                        spacing=6,
+                        spacing=12,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
-                    ft.Text(
-                        f"Active Plan: LLM {self.plan.llm_variant}, Whisper {self.plan.stt_model}, "
-                        f"Context Cap {self.plan.max_input_chars} chars ({self.plan.reason}).",
-                        size=12,
-                        color=Palette.MUTED,
+                ),
+                ft.Container(
+                    padding=ft.Padding.symmetric(horizontal=16, vertical=10),
+                    content=ft.Row(
+                        [
+                            ft.Column(
+                                [
+                                    ft.Text("Auto-tune models for this device", size=13, color=Palette.TEXT),
+                                    ft.Text(
+                                        f"Layout: {device_layout_mode(self.page.width)}",
+                                        size=11,
+                                        color=Palette.SUBTLE,
+                                    ),
+                                ],
+                                spacing=1,
+                                expand=True,
+                            ),
+                            self._flag_switch("autotune", True),
+                        ],
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
-                    ft.Row([ft.Text("Auto-tune models for this device", expand=True), self._flag_switch("autotune", True)]),
-                    self.max_tokens_label,
-                    ft.Slider(min=256, max=4096, divisions=15, value=max(256, min(4096, prefs.max_tokens)), on_change=self._update_max_tokens),
-                    self.temperature_label,
-                    ft.Slider(min=0.0, max=1.0, divisions=20, value=prefs.temperature, on_change=self._update_temperature),
-                ],
-                spacing=10,
-            )
+                ),
+                ft.Container(
+                    padding=ft.Padding.symmetric(horizontal=16, vertical=10),
+                    content=ft.Column(
+                        [
+                            self.max_tokens_label,
+                            ft.Slider(
+                                min=256,
+                                max=4096,
+                                divisions=15,
+                                value=max(256, min(4096, prefs.max_tokens)),
+                                active_color=Palette.PRIMARY,
+                                inactive_color=Palette.SURFACE_ALT,
+                                on_change=self._update_max_tokens,
+                            ),
+                            self.temperature_label,
+                            ft.Slider(
+                                min=0.0,
+                                max=1.0,
+                                divisions=20,
+                                value=prefs.temperature,
+                                active_color=Palette.PRIMARY,
+                                inactive_color=Palette.SURFACE_ALT,
+                                on_change=self._update_temperature,
+                            ),
+                        ],
+                        spacing=2,
+                    ),
+                ),
+            ]
         )
 
-        # --- Extensible Multi-Model Hub ---
-        model_rows: list[ft.Control] = [
-            ft.Row(
-                [
-                    section_title("Local LLM Model Hub", "Run built-in models or quantize any Hugging Face repo"),
-                    ft.FilledButton(
-                        content="Add Custom Model",
-                        icon=ft.Icons.ADD,
-                        bgcolor=Palette.PRIMARY,
-                        color=Palette.PRIMARY_DARK,
-                        on_click=self._open_add_model_dialog,
-                    ),
-                ],
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                wrap=True,
-            )
-        ]
-
+        # --- Local LLM Model Hub (Inset Grouped Rows) ---
+        model_rows: list[ft.Control] = []
         for spec in self.engine.registry.list_models():
             installed = self.engine.registry.is_installed(spec.id, self.engine.models_dir)
             selected = active_canon == spec.id
@@ -1957,16 +2315,18 @@ class BriefLocalApp:
                 action_btns.append(
                     ft.FilledButton(
                         content="Active" if selected else "Use",
-                        bgcolor=Palette.ACTIVE_PILL if selected else Palette.SURFACE_ALT,
-                        color=Palette.ACTIVE_TEXT if selected else Palette.TEXT,
+                        bgcolor=Palette.PRIMARY if selected else Palette.SURFACE_ALT,
+                        color="#FFFFFF" if selected else Palette.TEXT,
+                        style=_btn_style(radius=8, pad_h=14, pad_v=6),
                         on_click=lambda _e, target=spec.id: self._update_variant(target),
                     )
                 )
             else:
                 action_btns.append(
                     ft.OutlinedButton(
-                        content="Quantizing..." if installing_this else "Download & Quantize",
+                        content="Quantizing..." if installing_this else "Install",
                         icon=ft.Icons.DOWNLOAD,
+                        style=_btn_style(radius=8, pad_h=12, pad_v=6, border_color=_BORDER_STRONG),
                         disabled=bool(self.installing_model_id),
                         on_click=lambda _e, sp=spec: self._install_llm_spec(sp),
                     )
@@ -1975,140 +2335,218 @@ class BriefLocalApp:
                 action_btns.append(
                     ft.IconButton(
                         icon=ft.Icons.DELETE_OUTLINE,
+                        icon_size=18,
                         icon_color=Palette.ROSE,
                         tooltip="Remove custom model",
                         on_click=lambda _e, target=spec.id: self._remove_custom_model(target),
                     )
                 )
 
+            title_parts: list[ft.Control] = [
+                ft.Text(spec.name, size=13, weight=ft.FontWeight.W_600, color=Palette.TEXT),
+            ]
+            if "brieflocal" in spec.id:
+                title_parts.append(pill_badge("BriefLocal LoRA", _BLUE_TINT, Palette.PRIMARY))
+
             model_rows.append(
                 ft.Container(
-                    padding=ft.Padding.all(12),
-                    bgcolor=Palette.SURFACE_ALT,
-                    border_radius=ft.BorderRadius.all(14),
-                    border=ft.Border.all(1, Palette.PRIMARY if selected else Palette.BORDER),
+                    padding=ft.Padding.symmetric(horizontal=16, vertical=12),
+                    bgcolor="#18202B" if selected else ft.Colors.TRANSPARENT,
                     content=ft.Row(
                         [
                             ft.Column(
                                 [
-                                    ft.Row(
-                                        [
-                                            ft.Text(spec.name, size=13, weight=ft.FontWeight.W_600, color=Palette.TEXT),
-                                            pill_badge("BriefLocal LoRA", Palette.CARD, Palette.CYAN)
-                                            if "brieflocal" in spec.id
-                                            else ft.Container(width=0, height=0),
-                                            pill_badge(fit_label, Palette.CARD, fit_color),
-                                            pill_badge(f"~{spec.est_disk_mb} MB", Palette.CARD, Palette.SUBTLE),
-                                        ],
-                                        wrap=True,
-                                        spacing=6,
+                                    ft.Row(title_parts, wrap=True, spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                                    ft.Text(
+                                        f"{fit_label} · ~{spec.est_disk_mb} MB · {spec.hf_repo}",
+                                        size=11,
+                                        color=fit_color if fit == "too_large" else Palette.MUTED,
                                     ),
-                                    ft.Text(f"{spec.hf_repo} · {spec.description}", size=11, color=Palette.MUTED),
                                 ],
-                                spacing=4,
+                                spacing=3,
                                 expand=True,
                             ),
-                            ft.Row(action_btns, spacing=4, tight=True),
+                            ft.Row(action_btns, spacing=6, tight=True),
                         ],
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
                 )
             )
+        llm_group = _inset_group(model_rows)
 
         stt_installed = set(self.stt.available_local_models())
-        stt_rows: list[ft.Control] = [
-            section_title("Local Whisper STT Models (INT8)", "Offline speech-to-text models")
-        ]
+        stt_rows: list[ft.Control] = []
         for stt_id, meta in STT_MODELS.items():
             is_ready = stt_id in stt_installed
             is_active = self._stt_model() == stt_id
             stt_rows.append(
-                ft.Row(
-                    [
-                        ft.Text(meta["label"], size=12, color=Palette.TEXT, expand=True),
-                        ft.FilledButton(
-                            content="Active" if is_active else "Use",
-                            bgcolor=Palette.ACTIVE_PILL if is_active else Palette.SURFACE_ALT,
-                            color=Palette.ACTIVE_TEXT if is_active else Palette.TEXT,
-                            on_click=lambda _e, sid=stt_id: (
-                                self.store.set_text("stt_model", sid),
-                                self.store.set_flag("autotune", False),
-                                self._render_shell(),
+                ft.Container(
+                    padding=ft.Padding.symmetric(horizontal=16, vertical=10),
+                    bgcolor="#18202B" if is_active else ft.Colors.TRANSPARENT,
+                    content=ft.Row(
+                        [
+                            ft.Text(meta["label"], size=13, color=Palette.TEXT, expand=True),
+                            ft.FilledButton(
+                                content="Active" if is_active else "Use",
+                                bgcolor=Palette.PRIMARY if is_active else Palette.SURFACE_ALT,
+                                color="#FFFFFF" if is_active else Palette.TEXT,
+                                style=_btn_style(radius=8, pad_h=14, pad_v=6),
+                                on_click=lambda _e, sid=stt_id: (
+                                    self.store.set_text("stt_model", sid),
+                                    self.store.set_flag("autotune", False),
+                                    self._render_shell(),
+                                ),
+                            )
+                            if is_ready
+                            else ft.OutlinedButton(
+                                content="Downloading..." if self.installing_model_id == f"stt:{stt_id}" else "Download",
+                                icon=ft.Icons.DOWNLOAD,
+                                style=_btn_style(radius=8, pad_h=12, pad_v=6, border_color=_BORDER_STRONG),
+                                disabled=bool(self.installing_model_id),
+                                on_click=lambda _e, sid=stt_id: self._install_stt_model(sid),
                             ),
-                        )
-                        if is_ready
-                        else ft.OutlinedButton(
-                            content="Downloading..." if self.installing_model_id == f"stt:{stt_id}" else "Download",
-                            icon=ft.Icons.DOWNLOAD,
-                            disabled=bool(self.installing_model_id),
-                            on_click=lambda _e, sid=stt_id: self._install_stt_model(sid),
-                        ),
-                    ],
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        ],
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
                 )
             )
+        stt_group = _inset_group(stt_rows)
 
-        hub_card = styled_card(ft.Column(model_rows + [ft.Divider(color=Palette.BORDER)] + stt_rows, spacing=10))
-
-        priv = styled_card(
-            ft.Column(
-                [
-                    section_title("Privacy & Automation"),
-                    ft.Row([ft.Text("Auto-distill after voice transcription", expand=True), self._flag_switch("auto_distill", True)]),
-                    ft.Row([ft.Text("Delete raw audio after transcription", expand=True), self._flag_switch("delete_audio", True)]),
-                    ft.Row(
+        priv_group = _inset_group(
+            [
+                ft.Container(
+                    padding=ft.Padding.symmetric(horizontal=16, vertical=10),
+                    content=ft.Row(
                         [
-                            ft.Text(f"Auto-export saved meetings to {DEFAULT_VAULT}", expand=True),
+                            ft.Text("Auto-distill after voice transcription", size=13, color=Palette.TEXT, expand=True),
+                            self._flag_switch("auto_distill", True),
+                        ]
+                    ),
+                ),
+                ft.Container(
+                    padding=ft.Padding.symmetric(horizontal=16, vertical=10),
+                    content=ft.Row(
+                        [
+                            ft.Text("Delete raw audio after transcription", size=13, color=Palette.TEXT, expand=True),
+                            self._flag_switch("delete_audio", True),
+                        ]
+                    ),
+                ),
+                ft.Container(
+                    padding=ft.Padding.symmetric(horizontal=16, vertical=10),
+                    content=ft.Row(
+                        [
+                            ft.Text(
+                                f"Auto-export saved meetings to {DEFAULT_VAULT}",
+                                size=13,
+                                color=Palette.TEXT,
+                                expand=True,
+                            ),
                             self._flag_switch("auto_export", False),
                         ]
                     ),
-                    ft.Row(
+                ),
+                ft.Container(
+                    padding=ft.Padding.symmetric(horizontal=16, vertical=12),
+                    content=ft.Row(
                         [
-                            ft.OutlinedButton(content="Delete all recordings", on_click=self._wipe_audio),
-                            ft.OutlinedButton(content="Delete all meeting memory", on_click=self._wipe_memory),
+                            ft.OutlinedButton(
+                                content="Delete Recordings",
+                                style=_btn_style(radius=8, pad_h=12, pad_v=6, border_color=_CARD_BORDER),
+                                on_click=self._wipe_audio,
+                            ),
+                            ft.OutlinedButton(
+                                content="Delete All Memory",
+                                style=_btn_style(radius=8, pad_h=12, pad_v=6, border_color=_RED_TINT),
+                                on_click=self._wipe_memory,
+                            ),
                         ],
                         wrap=True,
                         spacing=10,
                     ),
-                ],
-                spacing=10,
-            )
+                ),
+            ]
         )
 
-        mcp = styled_card(
+        mcp_card = styled_card(
             ft.Column(
                 [
-                    section_title("Local MCP Server (Claude Desktop / Cursor)", "Read-only access to your meeting memory"),
                     ft.Text(
-                        '{"mcpServers": {"brieflocal": {"command": "<project>/.venv/bin/python", '
-                        '"args": ["<project>/src/brieflocal/mcp_server.py"]}}}',
-                        size=11,
+                        "Read-only access to your local SQLite meeting memory for Claude Desktop or Cursor.",
+                        size=12,
                         color=Palette.MUTED,
-                        selectable=True,
+                    ),
+                    ft.Container(
+                        padding=ft.Padding.all(12),
+                        bgcolor=Palette.SIDEBAR,
+                        border=ft.Border.all(1, _HAIRLINE),
+                        border_radius=ft.BorderRadius.all(8),
+                        content=ft.Text(
+                            '{"mcpServers": {"brieflocal": {"command": "<project>/.venv/bin/python", '
+                            '"args": ["<project>/src/brieflocal/mcp_server.py"]}}}',
+                            size=11,
+                            color=Palette.MUTED,
+                            selectable=True,
+                        ),
                     ),
                 ],
-                spacing=6,
-            )
+                spacing=8,
+            ),
+            padding=16,
+            radius=12,
         )
 
-        lic = styled_card(
-            ft.Text(
-                "Models: Qwen2.5-0.5B-Instruct (Apache-2.0, Alibaba Cloud), Whisper (MIT, OpenAI) via faster-whisper, "
+        lic_footer = ft.Container(
+            padding=ft.Padding.only(left=4, top=4, bottom=12),
+            content=ft.Text(
+                "Models: Qwen2.5 (Apache-2.0, Alibaba Cloud), Whisper (MIT, OpenAI) via faster-whisper, "
                 "Apple MLX (MIT). Data saved locally in ~/.brieflocal (0600 permissions). "
                 "See THIRD_PARTY_NOTICES.md, PRIVACY.md, TERMS.md.",
                 size=11,
                 color=Palette.SUBTLE,
-            )
+            ),
         )
 
         return ft.Container(
             expand=True,
             alignment=ft.Alignment.TOP_CENTER,
             content=ft.Container(
-                width=880,
+                width=860,
                 expand=True,
-                content=ft.Column([hw_card, hub_card, priv, mcp, lic], spacing=14, scroll=ft.ScrollMode.AUTO, expand=True),
+                content=ft.Column(
+                    [
+                        _group_header("Hardware & Runtime"),
+                        hw_group,
+                        ft.Container(height=4),
+                        _group_header(
+                            "Local LLM Models",
+                            trailing=ft.FilledButton(
+                                content="Add Model",
+                                icon=ft.Icons.ADD,
+                                bgcolor=Palette.PRIMARY,
+                                color="#FFFFFF",
+                                style=_btn_style(radius=8, pad_h=12, pad_v=6),
+                                on_click=self._open_add_model_dialog,
+                            ),
+                        ),
+                        llm_group,
+                        ft.Container(height=4),
+                        _group_header("Speech-to-Text (Whisper INT8)"),
+                        stt_group,
+                        ft.Container(height=4),
+                        _group_header("Privacy & Automation"),
+                        priv_group,
+                        ft.Container(height=4),
+                        _group_header("Local MCP Server"),
+                        mcp_card,
+                        lic_footer,
+                    ],
+                    spacing=8,
+                    scroll=ft.ScrollMode.AUTO,
+                    expand=True,
+                ),
             ),
         )
 
@@ -2129,7 +2567,7 @@ class BriefLocalApp:
         top_bar = self._build_top_bar(layout_mode)
         body = ft.Container(
             content=self._active_view(),
-            padding=ft.Padding.symmetric(horizontal=12 if layout_mode == "mobile" else 28, vertical=10),
+            padding=ft.Padding.symmetric(horizontal=14 if layout_mode == "mobile" else 32, vertical=14),
             expand=True,
         )
 
