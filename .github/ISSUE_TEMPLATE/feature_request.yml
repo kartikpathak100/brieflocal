@@ -1,0 +1,19 @@
+name: Feature Request
+description: Suggest an improvement, new workflow mode, Model Hub preset, or integration.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the workflow bottleneck or local capability you want added.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: How should it work while preserving BriefLocal's 100% offline guarantees?
+    validations:
+      required: false

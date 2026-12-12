@@ -1,109 +1,171 @@
 <div align="center">
 
-# BriefLocal
+<img src="docs/hero-banner.svg" alt="BriefLocal — 100% Offline, Grounded Meeting AI for Apple Silicon" width="100%" />
+
+<br /><br />
 
 **Your meetings, quantized and searchable on-device — zero cloud, zero Ollama setup, zero paywall.**
 
-Native CoreAudio Voice Capture · INT8 Faster-Whisper (`19.0×` RT) · 4-bit/8-bit Apple MLX (`138–167 tok/s`) · Offline Cross-Meeting RAG · MCP Server
+<p>
+  <a href="https://github.com/kartikpathak100/brieflocal/stargazers">
+    <img src="https://img.shields.io/github/stars/kartikpathak100/brieflocal?style=for-the-badge&color=FBBF24&labelColor=111827" alt="GitHub Stars" />
+  </a>
+  <a href="https://github.com/kartikpathak100/brieflocal/releases/tag/v0.2.0">
+    <img src="https://img.shields.io/badge/Release-v0.2.0_LoRA_Weights-6366F1?style=for-the-badge&labelColor=111827" alt="Release v0.2.0" />
+  </a>
+  <a href="https://github.com/kartikpathak100/brieflocal/actions/workflows/ci.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/kartikpathak100/brieflocal/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=111827" alt="GitHub Actions CI" />
+  </a>
+  <a href="https://colab.research.google.com/github/kartikpathak100/brieflocal/blob/main/notebooks/brieflocal_colab_finetune.ipynb">
+    <img src="https://img.shields.io/badge/Colab-A100_QLoRA_v2-F97316?style=for-the-badge&logo=googlecolab&logoColor=white&labelColor=111827" alt="Open in Colab" />
+  </a>
+</p>
 
 <p>
-  <img src="https://img.shields.io/badge/License-Apache--2.0-6366F1?style=for-the-badge" alt="Apache-2.0 License" />
-  <img src="https://img.shields.io/badge/Apple_Silicon-MLX_4--bit%20%2F%208--bit-34D399?style=for-the-badge&logo=apple&logoColor=white" alt="Apple Silicon MLX" />
-  <img src="https://img.shields.io/badge/Whisper_STT-INT8_CTranslate2-38D5F2?style=for-the-badge" alt="INT8 Whisper" />
-  <img src="https://img.shields.io/badge/Tests-94_Passed-81C995?style=for-the-badge" alt="94 Tests Passed" />
-  <img src="https://img.shields.io/badge/MCP-Ready-9B72CB?style=for-the-badge" alt="MCP Server" />
+  <img src="https://img.shields.io/badge/License-Apache--2.0-6366F1?style=flat-square" alt="Apache-2.0 License" />
+  <img src="https://img.shields.io/badge/Apple_Silicon-MLX_4--bit_%2F_8--bit-34D399?style=flat-square&logo=apple&logoColor=white" alt="Apple Silicon MLX" />
+  <img src="https://img.shields.io/badge/Whisper_STT-INT8_CTranslate2-38D5F2?style=flat-square" alt="INT8 Whisper" />
+  <img src="https://img.shields.io/badge/Tests-94_Passed-81C995?style=flat-square" alt="94 Tests Passed" />
+  <img src="https://img.shields.io/badge/MCP-Read--Only_JSON--RPC-9B72CB?style=flat-square" alt="MCP Ready" />
+  <img src="https://img.shields.io/badge/Air--Gapped-HF__HUB__OFFLINE%3D1-10B981?style=flat-square" alt="Offline Enforced" />
 </p>
 
 <p>
   <a href="#why-brieflocal">Why BriefLocal</a> ·
-  <a href="#benchmarks">Real M2 Benchmarks</a> ·
-  <a href="#architecture">Architecture</a> ·
-  <a href="#model-hub--device-tuning">Model Hub</a> ·
+  <a href="#system-architecture">Deep Architecture</a> ·
+  <a href="#2-pass-grounded-summarizer">2-Pass Grounding</a> ·
+  <a href="#benchmarks">M2 &amp; A100 Benchmarks</a> ·
+  <a href="#qlora-finetuning">Colab QLoRA &amp; Weights</a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="STRATEGY.md">Competitive Strategy</a>
 </p>
 
 <br />
 
-<img src="docs/preview-studio.png" alt="BriefLocal Gemini-inspired Dark Studio UI" width="860" />
+<img src="docs/preview-studio.png" alt="BriefLocal Gemini-inspired Dark Studio UI" width="880" />
 
 </div>
 
 ---
 
-## Why BriefLocal?
+<h2 id="why-brieflocal">Why BriefLocal Exists</h2>
 
-Most meeting AI tools force an ugly trade-off: **upload confidential calls to cloud servers** (Otter, Fireflies, Granola) or **fight manual Ollama/GGUF/FFmpeg setups** that choke 8 GB–16 GB laptops.
+Most meeting AI tools force an uncomfortable compromise: **ship confidential calls to third-party clouds** (Otter, Fireflies, Granola) or **fight brittle Ollama/GGUF/FFmpeg setups** where small local 3B models hallucinate times, miss root blockers, print raw JSON/Python dicts into notes, and confuse partial workarounds with actual fixes.
 
-**BriefLocal** runs a complete **dual-quantized pipeline** straight on your machine with **0 bytes of audio or notes leaving your device** and **\$0/token API cost**:
+**BriefLocal** solves all four problems in one self-contained Apple Silicon workspace with **zero cloud API cost**, **zero paywall**, and **verified deterministic grounding**:
 
-| Capability | Cloud AI Tools (Otter / Granola) | Typical OSS Tools (Meetily / MacWhisper) | **BriefLocal** |
+| Capability | Cloud SaaS (Otter / Fireflies / Granola) | Typical OSS Meeting Tools | **BriefLocal** |
 | :--- | :---: | :---: | :---: |
-| **Audio & Transcripts Never Leave Device** | ❌ Cloud upload | ⚠️ Often needs external server | ✅ **100% Air-Gapped (`HF_HUB_OFFLINE=1`)** |
-| **Zero-Config Setup** | ✅ SaaS | ❌ Manual Ollama / FFmpeg / GGUF | ✅ **Auto-tunes to your RAM, CPU & battery** |
-| **Ask Across Past Meetings (RAG)** | 💰 Paid tiers | ❌ Isolated `.md` files | ✅ **Offline SQLite FTS5 + cited `[1]` answers** |
-| **AI Coding Agent Integration** | ❌ Zapier/webhooks | ❌ None | ✅ **Built-in Read-Only MCP Server (stdio)** |
-| **Extensible Local Model Hub** | ❌ Locked models | ⚠️ Manual CLI | ✅ **1-Click Quantize & Run any HF Repo** |
-| **Pricing** | `$17–$30/mo` | Freemium / Paid Pro | ✅ **100% Free & Open Source** |
+| **Runtime Privacy Guarantee** | ❌ Audio & notes leave device | ⚠️ Depends on external server | ✅ **`HF_HUB_OFFLINE=1` + `127.0.0.1` loopback** |
+| **Small-Model Accuracy (3B–7B)** | ✅ Cloud GPT/Claude | ❌ Raw single-pass hallucination | ✅ **4-Stage 2-Pass Grounded Validator** |
+| **Setup & Device Tuning** | ✅ SaaS login | ❌ Manual Ollama / FFmpeg / GGUF | ✅ **Hardware Auto-Tuner + Swift CoreAudio** |
+| **Cross-Meeting Memory** | 💰 Paid enterprise tiers | ❌ Siloed Markdown dumps | ✅ **SQLite WAL + FTS5 BM25 RAG + Actions** |
+| **Coding Agent Integration** | ❌ Proprietary webhooks | ❌ None | ✅ **Read-Only stdio MCP Server (v2024-11-05)** |
+| **Custom Task Fine-Tuning** | ❌ Closed weights | ❌ Not included | ✅ **64/68-Pair Grounded QLoRA + Colab + HF** |
+| **License & Pricing** | `$17–$30 / mo` | Freemium / Paid Pro | ✅ **100% Free · Apache-2.0** |
 
 ---
 
-## Highlights
+<h2 id="system-architecture">Deep System Architecture — How BriefLocal Works Under the Hood</h2>
 
-- **2-Pass Grounded Summarizer (`src/brieflocal/pipeline.py`)** — Segments multi-speaker transcripts by overlapping speaker turns preserving `Name:` labels, runs Pass-1 low-temperature (`0.0`) JSON fact/action extraction per chunk, deduplicates across chunks, renders the Pass-2 grounded brief, and verifies assigned owners and explicit deadlines/times against raw transcript speakers and text.
-- **Native macOS CoreAudio Voice Studio** — Zero-Homebrew Swift `AVAudioRecorder` capture (`mic_recorder.swift`) with live `MM:SS` timer, real-time dB meter, `.m4a`/`.mp3`/`.wav` import via macOS `afconvert`, and 1-click spoken demo synthesis (`say`).
-- **Dual-Quantized Edge Inference** — Runs **INT8 Whisper** on CPU (`19.0×` real-time) alongside **4-bit / 8-bit Apple MLX LLMs** on Metal GPU (`138–167 tok/s`) inside `< 850 MB` combined RAM.
-- **6 ASR-Hardened Meeting Workflows** — `Minutes`, `Risk Radar`, `Exec Recap`, `Action Items`, `Follow-Up Email`, and `Tone Polisher` tuned for noisy speech transcripts.
-- **Cross-Meeting Memory (`Ask`)** — Queries months of saved calls offline with SQLite FTS5 BM25 retrieval + local LLM synthesis and unified **Open Action Items** tracking.
-- **Schema-Enforced Extraction + Obsidian Vault** — Extracts `summary`, `decisions`, `action_items`, `risks`, and `quotes`, and writes YAML-frontmatter `.md` files straight to `~/BriefLocal Vault`.
-- **Gemini-Inspired 3-Tier Responsive UI** — Automatically adapts across **Mobile (`<640px`)**, **Tablet (`640–1023px`)**, and **Desktop (`>=1024px`)**.
-
----
-
-## Architecture
+BriefLocal splits local inference intentionally across Apple Silicon's **CPU**, **Neural/SIMD vector units**, and **Metal GPU** so audio capture, transcription, structured LLM extraction, and RAG stay inside Unified Memory without thermal throttling or PyAV ABI crashes.
 
 ```mermaid
 flowchart LR
-    A["Mac Mic / Audio File<br/>(Swift CoreAudio · 16 kHz WAV)"] --> B["INT8 Whisper STT<br/>(faster-whisper + Silero VAD · 19× RT)"]
-    B --> C["Turn Chunking<br/>(16 turns · 3 overlap · Name: labels)"]
-    C --> D["Pass 1 JSON Extract<br/>(4-bit MLX · temp 0.0)"]
-    D --> E["Dedup & Grounding<br/>(Owner & Deadline Regex Check)"]
-    E --> F["Pass 2 Brief & Exports<br/>(SQLite FTS5 · Obsidian .md · MCP)"]
+    subgraph Capture["1 · Native Audio Capture"]
+        A["Mac Mic / System File<br/>(.wav .m4a .mp3 .aac .caf .flac .aiff)"] --> B["Swift AVAudioRecorder (mic_recorder.swift)<br/>or /usr/bin/afconvert → LEI16@16000 Mono"]
+    end
+
+    subgraph STT["2 · CPU INT8 Speech-to-Text"]
+        B --> C["load_wav_array() (Pure stdlib wave+numpy)<br/>16 kHz float32 · No PyAV dependency"]
+        C --> D["faster-whisper INT8 (cpu_threads tuned)<br/>+ Silero VAD (400 ms min silence)"]
+    end
+
+    subgraph LLM["3 · Metal GPU 2-Pass Grounded LLM"]
+        D --> E["pipeline.py: Turn Chunking<br/>16 turns · 3 overlap · ≤4,800 chars"]
+        E --> F["MLX 4-bit / 8-bit Metal Inference<br/>Pass 1 JSON (T=0.0) → Ground Check → Pass 2 TL;DR"]
+    end
+
+    subgraph Memory["4 · Persistent Local Knowledge"]
+        F --> G["SQLite WAL + FTS5 (memory.db)<br/>90-word chunks · 20-word overlap · Actions"]
+        F --> H["Obsidian Vault (~/BriefLocal Vault)<br/>YAML Frontmatter .md Notes"]
+        G --> I["stdio MCP Server (mcp_server.py)<br/>Claude Desktop · Cursor"]
+    end
 ```
 
+### Design Decisions That Matter
+
+1. **Zero-Homebrew Audio Pipeline (`src/brieflocal/voice_recorder.py`, `mic_recorder.swift`):**
+   - Compiles `mic_recorder.swift` lazily once via macOS `/usr/bin/swiftc -O` to record 16 kHz WAV directly through Apple `AVFoundation`, avoiding Homebrew/PortAudio/FFmpeg install friction.
+   - Normalizes imported `.m4a`/`.mp3`/`.wav`/`.aac`/`.caf`/`.flac`/`.aiff` files using built-in `/usr/bin/afconvert -f WAVE -d LEI16@16000 -c 1` with `0600` file permissions.
+   - `load_wav_array()` decodes 16-bit PCM WAV via Python's built-in `wave` + `numpy`, sidestepping `PyAV` C-extension ABI mismatches with `faster-whisper`.
+
+2. **CPU-vs-GPU Heterogeneous Scheduling (`stt_engine.py` + `llm_engine.py`):**
+   - Runs **CTranslate2 INT8 Whisper** strictly on **CPU** (`compute_type="int8"`, `num_workers=1`, thread-safe `_STT_LOCK`) so Metal GPU VRAM/bandwidth stays reserved cleanly for **4-bit/8-bit Apple MLX** (`_MLX_LOCK`).
+   - Automatically calls `mx.clear_cache()` after two-pass pipelines or long generations (`> 256` tokens) so peak Unified Memory resets immediately after every run.
+
+3. **Context & Token Budgeting (`storage.py`, `llm_engine.py`, `pipeline.py`, `structured.py`):**
+   - Output cap scales cleanly up to **`4,096` tokens** (`1,536` default; slider `256–4,096` in Settings), with `MAX_INPUT_CHARS = 24,000`, per-chunk extraction limit `max_chars_per_chunk = 4,800`, Pass-1 JSON budget `1,024` tokens, Pass-2 TL;DR budget `256` tokens, cross-meeting Q&A budget `1,024` tokens, and structured JSON schema extraction budget `1,024` tokens.
+
 ---
 
-<h2 id="benchmarks">Real Apple Silicon M2 Benchmarks</h2>
+<h2 id="2-pass-grounded-summarizer">Deep Dive: The 4-Stage 2-Pass Grounded Summarizer</h2>
 
-Measured directly on a **MacBook Air M2 (16 GB Unified Memory)** using `mlx==0.32.5`, `mlx-lm==0.32.2`, and `faster-whisper==1.2.1`:
+When a local 0.5B–7B model summarizes a noisy multi-speaker meeting in **one raw pass**, five failure modes appear reliably: it drops the underlying technical blocker in favor of temporary workarounds, leaks raw JSON/Python dicts into bullet lists, assigns action items to the person speaking about a meeting time rather than the owner, invents ungrounded clock times, or duplicates sections.
 
-### 1. Local LLM Quantization (`Qwen/Qwen2.5-0.5B-Instruct`, `group_size=64`)
+For `executive_recap` and `meeting_minutes` transcripts with `count_speaker_turns >= 3`, `LocalLLMEngine.run()` routes execution through [`run_two_pass_pipeline()`](src/brieflocal/pipeline.py):
 
-| Variant | Precision | Disk Size | Compression | Peak Metal RAM | Speed | Speedup |
+```mermaid
+flowchart TD
+    S0["Raw Transcript"] --> S1["Stage 1 · Turn-Aware Chunking<br/>segment_by_speaker_turns(max_turns=16, overlap=3, max_chars=4800)<br/>Keeps single & two-word `Name:` labels + continuation lines attached"]
+    S1 --> S2["Stage 2 · Pass-1 Low-Temp JSON Extraction (Per Chunk)<br/>temperature=0.0 · prefill='{&quot;root_causes&quot;: ' · max_tokens=1024<br/>_coerce_pass1_record(): promotes misplaced action dicts, strips raw dict strings"]
+    S2 --> S3["Stage 3 · Cross-Chunk Merge & Deduplication<br/>Jaccard >= 0.72 for claims · Jaccard >= 0.65 per owner for actions<br/>Upgrades deadline='none' when a later overlapping chunk states a concrete time"]
+    S3 --> S4["Stage 4 · Deterministic Grounding Check (ground_check)<br/>• Owner check against exact speakers + parenthetical role stripping<br/>• _HOUSEKEEPING_ACTION_RE filters pace notes ('Keep this quick...')<br/>• _canonical_time_tokens (:00 equivalence 4:00 PM↔4 PM, words thirty↔30)<br/>• Drops claims with ungrounded explicit weekdays or clock times"]
+    S4 --> S5["Pass 2 · Bounded Plain-Prose TL;DR & Markdown Render<br/>_sanitize_tldr() strips headers/bullets/dicts + verifies TL;DR times against raw text<br/>Falls back deterministically from grounded facts on ungrounded TL;DR"]
+```
+
+### Real Failure Modes Caught & Fixed Deterministically
+
+| Failure Observed on Local 3B Models | Root Cause in Naive Single-Pass | BriefLocal Deterministic Safeguard (`src/brieflocal/pipeline.py`) |
+| :--- | :--- | :--- |
+| **Duplicate Sections (`Root Blocker` → `Action Items` printed twice)** | Small instruct models ignore "TL;DR only" and emit full Markdown sections inside Pass 2 | `_sanitize_tldr()` strips `TL;DR` prefixes, truncates before any heading (`###`) or list marker, rejects `{`/`}`, and caps to 2 sentences |
+| **Literal `{'owner': 'Aarav', 'task': ...}` inside Key Decisions** | Model outputs action dicts inside `final_decisions`, stringified by `str(x)` | `_coerce_pass1_record()` unpacks dicts cleanly, promotes valid `{owner, task}` entries into `action_items`, and rejects `_looks_like_raw_dict()` |
+| **Pace Notes Turned Into Action Items** | Opening lines like `"Aarav: Keep this quick, demo at 4 PM"` parsed as tasks | Prompt rules + `_HOUSEKEEPING_ACTION_RE` drop pace/housekeeping notes cleanly and log in `GroundingReport.grounding_issues` |
+| **False-Positive Time Rejections vs. True Hallucinations** | Strict string equality fails on `2:00 PM` vs `2 PM` or `thirty days` vs `30 days` | `_canonical_time_tokens()` normalizes `:00` suffixes and `_NUM_WORD_MAP` words while keeping non-zero minutes (`1:30 PM` vs `1 PM`) strictly distinct |
+| **Missed Root Causes When Pass-1 JSON Fails** | Empty catch or brittle regex skips timeout/validation blockers | `_fallback_extract_chunk()` preserves root-cause lines (`timed out`, `malformed`, `strict validation`, `unindexed`, `blocker`, `spike`) cleanly |
+
+---
+
+<h2 id="benchmarks">Real Benchmarks (Apple M2 &amp; Google Colab NVIDIA A100)</h2>
+
+### 1. Local LLM Quantization — MacBook Air M2 (16 GB Unified Memory)
+Measured with `mlx==0.32.5`, `mlx-lm==0.32.2`, `group_size=64`, affine quantization (`benchmarks/BENCHMARK.md`):
+
+| Model Variant | Precision | Disk Size | Compression | Peak Metal RAM | Benchmark Speed | Speedup |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Original BF16/FP16 | `16-bit` | `953.3 MB` | `1.00×` | `1071.7 MB` | `71.4 tok/s` | `1.00×` |
-| MLX 8-bit (`q8`) | `8-bit` | `511.7 MB` | `1.86×` | `651.5 MB` | `114.1 tok/s` | `1.60×` |
-| **MLX 4-bit (`q4`)** | **`4-bit`** | **`276.1 MB`** | **`3.45×`** | **`416.6 MB`** | **`137.9 tok/s`** | **`1.93×`** |
+| `Qwen/Qwen2.5-0.5B-Instruct` | `16-bit BF16` | `953.3 MB` | `1.00×` | `1071.7 MB` | `71.4 tok/s` | `1.00×` |
+| `Qwen 2.5 0.5B` (MLX `q8`) | `8-bit` | `511.7 MB` | `1.86×` | `651.5 MB` | `114.1 tok/s` | `1.60×` |
+| **`Qwen 2.5 0.5B` (MLX `q4`)** | **`4-bit`** | **`276.1 MB`** | **`3.45×`** | **`416.6 MB`** | **`137.9 tok/s`** | **`1.93×`** |
 
-> During interactive Studio sessions, 4-bit MLX reaches **`165–167 tok/s`**. Full telemetry in [benchmarks/BENCHMARK.md](benchmarks/BENCHMARK.md).
+> Interactive Studio generation on M2 hits **`165–167 tok/s`** on `q4` 0.5B. On `Qwen 2.5 3B (4-bit)`, full 2-pass grounded extraction runs inside **`2.3–2.4 GB` peak Metal RAM** (`8.84s` total end-to-end on the 19-turn dashboard outage transcript with `100%` grounding).
 
-### 2. Offline Speech-to-Text (`faster-whisper` INT8 + Silero ONNX VAD)
-- **Model:** `whisper-tiny.en` (`INT8`, ~39 MB)
-- **Measured on 27.6s spoken 16 kHz WAV:** `1.45s` latency (**`19.0×` real-time**)
+### 2. Offline Speech-to-Text (`faster-whisper` INT8 + Silero VAD)
+- **Model:** `whisper-tiny.en` (`INT8 CTranslate2`, ~39 MB on disk)
+- **Measured on `27.6s` spoken 16 kHz mono WAV:** **`1.45s` total latency (`19.0×` real-time)**
 
 ---
 
-<h2 id="model-hub--device-tuning">Per-Device Auto-Tuning & Extensible Model Hub</h2>
+<h2 id="model-hub--device-tuning">Per-Device Hardware Auto-Tuning &amp; Model Hub</h2>
 
-BriefLocal inspects your RAM, CPU core count, and battery/AC state on startup (`hardware.py`) and lets you switch or quantize **any Hugging Face model** in **Settings -> Local LLM Model Hub**:
+On startup, `hardware.py` inspects Apple Silicon chip model, Unified Memory (`sysctl hw.memsize`), physical CPU cores, and AC/battery percentage (`pmset -g batt`), selecting an OOM-safe profile automatically while letting you switch or quantize **any Hugging Face model** in **Settings → Local LLM Model Hub**:
 
-| Device Tier | Auto-Selected LLM | Whisper STT | Context Cap |
-| :--- | :--- | :--- | :---: |
-| **8 GB / Battery `<30%`** | `Qwen 2.5 0.5B (4-bit)` · `276 MB` | `tiny.en` (`INT8`) | `5,000` chars |
-| **16 GB (M1 / M2 / M3)** | `Qwen 2.5 3B (4-bit)` (or `Qwen 2.5 7B (4-bit)` in Model Hub) | `base.en` (`INT8`) | `12,000` chars |
-| **24+ GB Workstation** | `Qwen 2.5 3B (4-bit)` or `Gemma 2 2B (4-bit)` | `small.en` (`INT8`) | `16,000` chars |
+| Device Profile | Auto-Selected LLM Priority | Whisper STT | STT Threads | Context Cap |
+| :--- | :--- | :--- | :---: | :---: |
+| **`< 12 GB` RAM or Battery `< 30%`** | `qwen2.5-0.5b-4bit` (`276 MB`, `min_ram=4 GB`) | `tiny.en` (`INT8`) | `cpu_cores // 2` (`2–6`) | `5,000` chars |
+| **`12–23.9 GB` RAM (M1/M2/M3 16 GB)** | `qwen2.5-3b-brieflocal-4bit` → `qwen2.5-3b-4bit` → `1.5B` → `0.5B q8` | `base.en` (`INT8`) | `cpu_cores // 2` (`2–6`) | `12,000` chars |
+| **`24+ GB` Workstation (Pro / Max)** | `qwen2.5-3b-brieflocal-4bit` → `qwen2.5-3b-4bit` → `gemma-2-2b-4bit` | `small.en` (`INT8`) | `cpu_cores // 2` (`2–6`) | `16,000` chars |
 
-Quantize any custom Hugging Face repo into a local MLX model from the UI (**Add Custom Model**) or CLI:
+Quantize any custom Hugging Face repo straight to 4-bit / 8-bit MLX from the **Model Hub UI** or CLI:
 
 ```bash
 uv run python src/brieflocal/quantize.py --model Qwen/Qwen2.5-1.5B-Instruct --bits 4 --name qwen2.5-1.5b-4bit
@@ -111,40 +173,68 @@ uv run python src/brieflocal/quantize.py --model Qwen/Qwen2.5-1.5B-Instruct --bi
 
 ---
 
-<h2 id="qlora-finetuning">Custom QLoRA Fine-Tuning & Retraining (Google Colab + Apple MLX)</h2>
+<h2 id="qlora-finetuning">Custom Grounded Dataset, QLoRA Retraining &amp; Public Weights</h2>
 
 <p>
+  <a href="https://github.com/kartikpathak100/brieflocal/releases/tag/v0.2.0">
+    <img src="https://img.shields.io/badge/Download_Weights-GitHub_Release_v0.2.0-6366F1?style=for-the-badge&logo=github" alt="Download v0.2.0 Weights" />
+  </a>
   <a href="https://colab.research.google.com/github/kartikpathak100/brieflocal/blob/main/notebooks/brieflocal_colab_finetune.ipynb">
     <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab" />
   </a>
 </p>
 
-Train and retrain **Qwen 2.5 3B / 7B Instruct** on BriefLocal's grounded 2-pass meeting extraction & plain-prose TL;DR dataset (`training_data/`) on free **Google Colab T4/L4/A100 GPUs** or locally on **Apple Silicon MLX**, then deploy as `qwen2.5-3b-brieflocal-4bit`:
+To stop small open-weights models from confusing workarounds, pace notes, and hallucinated deadlines, BriefLocal pairs its deterministic validator with a **grounded 2-pass fine-tuning curriculum**:
 
-- **Dataset (`training_data/`):** `30` domain scenarios across `10` tracks + `2` real-world benchmark transcripts → **`64` validated Pass-1 JSON / Pass-2 TL;DR chat examples** (`48` train / `8` valid / `8` held-out test), plus a **`68`-example `v2` hard-negative split** (`training_data/v2/train.jsonl`) targeting pace-note exclusion, raw-dict prevention, and root-cause vs. partial-workaround separation.
-- **Measured Base `Qwen 2.5 3B (4-bit)` Baseline (`benchmarks` via `eval_harness.py`):** `88.75%` composite score (`100.0%` JSON valid · `100.0%` zero dict leaks · `100.0%` zero duplicate sections · `75.0%` root-cause recall · `58.3%` owner accuracy · `7.55s` avg latency · `2317.78 MB` peak RAM on M2) — targeted directly by Round-1 (`v1`) and Round-2 (`v2`) QLoRA fine-tuning.
-- **Google Colab NVIDIA A100-SXM4-40GB Training & Retraining Results ([`benchmarks/colab_a100_finetune_report.json`](benchmarks/colab_a100_finetune_report.json)):** Trained `Qwen/Qwen2.5-7B-Instruct` (`4-bit NF4`, `bf16`, `LoRA r=16, alpha=32`) directly on Google Colab:
+1. **Multi-Domain Synthetic + Gold Dataset (`training_data/`):** `30` synthesized multi-speaker scenarios across 10 domains (SRE War Room, DB Migrations, Frontend Launch, ETL Pipelines, Security Triage, Enterprise SaaS, Sprint Planning, Legal/NDA, Edge AI, Finance/Ops) + `2` real-world gold transcripts → validated through `ground_check()` into **`64` chat examples** (`48` train / `8` valid / `8` held-out test), plus a **`68`-example `v2` hard-negative retraining set** (`training_data/v2/train.jsonl`) keeping `valid` and `test` splits strictly unchanged.
+2. **Held-Out Base `Qwen2.5-3B (4-bit)` Benchmark (`eval_harness.py`):** Measured on the unseen 4-scenario held-out suite — **`88.75%` composite score** (`100.0%` JSON valid, `100.0%` zero dict leaks, `100.0%` zero dup sections, **`75.0%`** root-cause recall, **`58.3%`** owner accuracy, `7.55s` avg latency, `2317.78 MB` peak RAM).
+3. **Two-Round Google Colab `NVIDIA A100-SXM4-40GB` Training Results ([`colab_a100_finetune_report.json`](benchmarks/colab_a100_finetune_report.json)):** Trained **`Qwen/Qwen2.5-7B-Instruct`** (`4-bit NF4`, `bf16`, `LoRA r=16, alpha=32`, `<|endoftext|>` padding):
 
-| Training Round | Epochs | Runtime | Train Loss | Held-Out Eval Loss | Held-Out Token Accuracy |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Round 1 (`v1` Baseline QLoRA)** | `3` | `68.76s` | `2.2756` | `2.0230` | `59.50%` |
-| **Round 2 (`v2` Hard-Negative Retrain)** | `2` | `41.46s` | **`1.8485`** (`-0.427`) | **`1.7924`** (`-0.231`) | **`63.29%`** (`+3.79%`) |
+| Training Round | Epochs | Runtime | Train Loss | Held-Out Eval Loss | Held-Out Token Accuracy | Eval Entropy |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Round 1 (`v1` Baseline QLoRA)** | `3` | `68.76s` | `2.2756` | `2.0230` | `59.50%` | `2.3470` |
+| **Round 2 (`v2` Hard-Negative Retrain)** | `2` | `41.46s` | **`1.8485`** (`-0.427`) | **`1.7924`** (`-0.231`) | **`63.29%`** (`+3.79%`) | **`1.9246`** |
 
-- **Google Colab Cloud GPU Workflow ([`notebooks/brieflocal_colab_finetune.ipynb`](notebooks/brieflocal_colab_finetune.ipynb)):** Auto-detects Colab VRAM (`T4` 16 GB → `Qwen2.5-3B-Instruct`, `L4`/`A100` 22 GB+ → `Qwen2.5-7B-Instruct`), runs Round-1 QLoRA + Round-2 hard-negative retraining with `peft`/`trl`/`bitsandbytes`, saves checkpoints directly or to Google Drive, and converts back to 4-bit Apple MLX (`qwen2.5-3b-brieflocal-4bit`):
+### Use or Convert the Pre-Trained Weights
+- **Direct Download (`v0.2.0` Release):** Grab [`brieflocal-7b-lora-v2.zip`](https://github.com/kartikpathak100/brieflocal/releases/tag/v0.2.0) (`~61.9 MB`, extracts `adapter_model.safetensors`, `adapter_config.json`, tokenizer, and metrics).
+- **Retrain Yourself on Free/Pro Colab GPUs:** Open [`notebooks/brieflocal_colab_finetune.ipynb`](notebooks/brieflocal_colab_finetune.ipynb) — automatically selects `Qwen2.5-3B-Instruct` on `T4` (16 GB) or `Qwen2.5-7B-Instruct` on `L4`/`A100` (22 GB+), handles TRL v4 & v5 signatures safely, and exports weights directly or to Google Drive.
+- **Convert Merged Checkpoint to 4-bit Apple MLX & Publish to Hugging Face Hub:**
 
 ```bash
-# Convert Colab-merged HF checkpoint into 4-bit Apple MLX for BriefLocal Model Hub:
+# Convert merged HF weights into 4-bit MLX inside models/qwen2.5-3b-brieflocal-4bit:
 uv run python -m mlx_lm convert \
   --hf-path /path/to/qwen2.5-brieflocal-merged \
   --mlx-path models/qwen2.5-3b-brieflocal-4bit -q --q-bits 4 --q-group-size 64
 
-# Publish your trained LoRA adapter + metrics card to Hugging Face Hub:
+# Publish adapter + YAML Model Card & A100 benchmarks to Hugging Face Hub:
 uv run python -m brieflocal.publish_hf \
   --repo-id kartikpathak100/brieflocal-qwen2.5-7b-lora \
   --adapter-dir adapters/colab-qwen2.5-7b-v2
 ```
 
-- **Download Pre-Trained Weights (`v0.2.0` GitHub Release):** [`brieflocal-7b-lora-v2.zip`](https://github.com/kartikpathak100/brieflocal/releases/tag/v0.2.0) (keep binary `.safetensors` in Releases & Hugging Face Hub rather than Git history).
+---
+
+<h2 id="memory-rag-mcp">Cross-Meeting SQLite FTS5 RAG, Obsidian Vault &amp; MCP Server</h2>
+
+- **Offline Cross-Meeting Memory (`src/brieflocal/memory.py`):** Indexes transcripts and rendered briefs into `90`-word overlapping chunks (`CHUNK_OVERLAP = 20`) inside SQLite WAL + `FTS5` virtual tables (`chunks_fts`), sanitizes natural-language questions via `fts_query()` into safe `OR` tokens, synthesizes cited answers across weeks of calls completely offline, and maintains a unified `action_items` table.
+- **Zero-Lock-In Obsidian Export (`src/brieflocal/vault.py`):** Exports clean YAML-frontmatter Markdown files (`title`, `date`, `meeting_id`, `audio_seconds`, `tags: [meeting, brieflocal]`) with Summary, Decisions, Action Items checkboxes, Risks, Quotes, and raw Transcript straight to `~/BriefLocal Vault`.
+- **Read-Only Local MCP Server (`src/brieflocal/mcp_server.py`):** Exposes `search_meetings`, `list_action_items`, `get_meeting`, and `list_meetings` over stdio JSON-RPC (`2024-11-05`) with zero write/delete mutations allowed:
+
+<details>
+<summary><strong>🔌 Connect Claude Desktop or Cursor via Local MCP Server</strong></summary>
+
+```json
+{
+  "mcpServers": {
+    "brieflocal": {
+      "command": "/ABSOLUTE/PATH/TO/brieflocal/.venv/bin/python",
+      "args": ["/ABSOLUTE/PATH/TO/brieflocal/src/brieflocal/mcp_server.py"]
+    }
+  }
+}
+```
+
+</details>
 
 ---
 
@@ -161,10 +251,10 @@ uv run python src/brieflocal/quantize.py
 # 2. Cache INT8 Whisper tiny.en weights locally (one-time)
 uv run python -c "from pathlib import Path; from brieflocal.stt_engine import download_model; download_model('tiny.en', Path('models'))"
 
-# 3. Run the 94-test verification suite
+# 3. Verify all 94 tests (unit, edge cases, 2-pass grounding, QLoRA, MLX GPU & INT8 STT)
 uv run pytest -v
 
-# 4. Launch BriefLocal Studio (native window or loopback browser)
+# 4. Launch BriefLocal Studio (native window or 127.0.0.1 loopback browser)
 uv run flet run src/main.py
 # or
 uv run flet run --web src/main.py
@@ -173,62 +263,67 @@ uv run flet run --web src/main.py
 ---
 
 <details>
-<summary><strong>🔌 Connect Claude Desktop or Cursor via Local MCP Server</strong></summary>
-
-Expose `search_meetings`, `list_action_items`, `get_meeting`, and `list_meetings` (strictly read-only) over stdio JSON-RPC:
-
-```json
-{
-  "mcpServers": {
-    "brieflocal": {
-      "command": "/ABSOLUTE/PATH/TO/brieflocal/.venv/bin/python",
-      "args": ["/ABSOLUTE/PATH/TO/brieflocal/src/brieflocal/mcp_server.py"]
-    }
-  }
-}
-```
-
-</details>
-
-<details>
-<summary><strong>📁 Project Structure</strong></summary>
+<summary><strong>📁 Complete Project Structure</strong></summary>
 
 ```text
 brieflocal/
+├── .github/
+│   ├── workflows/ci.yml              # GitHub Actions deterministic pytest workflow
+│   ├── ISSUE_TEMPLATE/               # Structured bug & feature templates
+│   └── PULL_REQUEST_TEMPLATE.md
+├── docs/
+│   ├── hero-banner.svg               # Custom dark vector header banner
+│   └── preview-studio.png            # Gemini-inspired 3-tier Studio screenshot
 ├── src/
-│   ├── main.py                      # Loopback + offline-enforced Flet entrypoint
+│   ├── main.py                       # Loopback (127.0.0.1) + no_cdn Flet entrypoint
 │   └── brieflocal/
-│       ├── native/mic_recorder.swift# Zero-Homebrew AVFoundation 16 kHz WAV recorder
-│       ├── voice_recorder.py        # CoreAudio capture, afconvert import & say demo
-│       ├── stt_engine.py            # Offline INT8 faster-whisper + Silero VAD
-│       ├── model_registry.py        # Built-in & custom HF model catalog + RAM fit
-│       ├── quantize.py              # MLX 4-bit/8-bit quantizer & benchmark suite
-│       ├── trainer.py               # Grounded JSONL dataset builder & MLX QLoRA trainer
-│       ├── eval_harness.py          # Held-out 2-pass evaluation harness (Base/v1/v2)
-│       ├── publish_hf.py            # Hugging Face Hub uploader & YAML model card generator
-│       ├── pipeline.py              # 2-pass turn-chunked summarizer & grounding check
-│       ├── llm_engine.py            # Thread-safe MLX inference & 6 meeting workflows
-│       ├── hardware.py              # Per-device RAM/CPU/battery auto-tuner
-│       ├── structured.py            # JSON schema extraction + deterministic fallback
-│       ├── memory.py                # SQLite FTS5 cross-meeting RAG & action tracker
-│       ├── vault.py                 # Obsidian YAML-frontmatter Markdown exporter
-│       ├── mcp_server.py            # Read-only stdio MCP server
-│       ├── storage.py               # Local SQLite prefs & brief store (0600 perms)
-│       └── ui.py                    # Gemini-inspired 3-tier responsive Flet UI
-├── notebooks/                       # Google Colab T4/L4/A100 QLoRA fine-tuning notebook
-├── training_data/                   # Grounded Pass-1/Pass-2 JSONL splits (v1 + v2)
-├── benchmarks/                      # Real M2 quantization JSON + Markdown reports
-├── tests/                           # 94 automated tests (unit, edge-case, QLoRA, MLX, STT)
-├── STRATEGY.md                      # Competitive analysis & roadmap
-├── PRIVACY.md & TERMS.md            # Local privacy guarantees & AI disclaimers
-└── THIRD_PARTY_NOTICES.md           # Apache-2.0, MIT, BSD-3, MPL-2.0 disclosures
+│       ├── native/mic_recorder.swift # Zero-Homebrew AVFoundation 16 kHz WAV recorder
+│       ├── voice_recorder.py         # CoreAudio capture, afconvert import & say demo
+│       ├── stt_engine.py             # Offline INT8 faster-whisper + Silero VAD
+│       ├── model_registry.py         # Built-in & custom HF catalog + RAM fit checks
+│       ├── quantize.py               # MLX 4-bit/8-bit quantizer & benchmark suite
+│       ├── pipeline.py               # 4-stage 2-pass summarizer & grounding validator
+│       ├── llm_engine.py             # Thread-safe MLX inference & 6 meeting workflows
+│       ├── trainer.py                # Grounded JSONL dataset builder & MLX QLoRA trainer
+│       ├── eval_harness.py           # Held-out 2-pass evaluation harness (Base/v1/v2)
+│       ├── publish_hf.py             # Hugging Face Hub uploader & YAML model card generator
+│       ├── hardware.py               # Per-device RAM/CPU/battery auto-tuner
+│       ├── structured.py             # Schema-enforced JSON extraction + heuristic backup
+│       ├── memory.py                 # SQLite FTS5 cross-meeting RAG & action tracker
+│       ├── vault.py                  # Obsidian YAML-frontmatter Markdown exporter
+│       ├── mcp_server.py             # Strictly read-only stdio JSON-RPC MCP server
+│       ├── storage.py                # Local SQLite prefs & brief store (0600 perms)
+│       └── ui.py                     # Gemini-inspired responsive Studio UI (mobile/tablet/desktop)
+├── notebooks/
+│   └── brieflocal_colab_finetune.ipynb # Colab T4/L4/A100 2-round QLoRA notebook
+├── training_data/
+│   ├── agent_synthesis.json          # 30 domain scenarios from 10 specialist agents
+│   ├── train.jsonl / valid.jsonl / test.jsonl
+│   ├── heldout_scenarios.json
+│   └── v2/                           # Hard-negative retraining split (52 train / 8 valid / 8 test)
+├── benchmarks/                       # M2 quantization & Colab A100 evaluation reports
+├── tests/                            # 94 automated tests across 9 test modules
+├── CONTRIBUTING.md · SECURITY.md · CHANGELOG.md · STRATEGY.md
+└── PRIVACY.md · TERMS.md · THIRD_PARTY_NOTICES.md
 ```
 
 </details>
 
 ---
 
-## Privacy & Licensing
+## Privacy, Security & Star History
 
-- **Zero Telemetry / 0600 Permissions:** Notes, audio recordings (auto-deleted after transcription by default), and SQLite databases stay inside `~/.brieflocal/` with user-only `0700`/`0600` permissions. See [PRIVACY.md](PRIVACY.md) and [TERMS.md](TERMS.md).
-- **Apache-2.0 Open Source:** BriefLocal is licensed under [Apache-2.0](LICENSE). Model & dependency attributions are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **Air-Gapped Runtime (`SECURITY.md` & `PRIVACY.md`):** Inference enforces `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `HF_HUB_DISABLE_TELEMETRY=1`, `local_files_only=True`, loopback `127.0.0.1` (`no_cdn=True`), `0700`/`0600` file permissions under `~/.brieflocal/`, and auto-deletes temporary voice recordings after transcription.
+- **Open Source License:** Licensed under [**Apache-2.0**](LICENSE); upstream model and package notices live in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+<div align="center">
+  <a href="https://star-history.com/#kartikpathak100/brieflocal&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=kartikpathak100/brieflocal&type=Date&theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=kartikpathak100/brieflocal&type=Date" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=kartikpathak100/brieflocal&type=Date" width="680" />
+    </picture>
+  </a>
+  <br />
+  <sub>If BriefLocal saves you cloud API fees or protects an NDA call, consider starring the repository!</sub>
+</div>

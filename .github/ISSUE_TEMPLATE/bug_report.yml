@@ -1,0 +1,27 @@
+name: Bug Report
+description: Report a bug in BriefLocal's STT, 2-pass pipeline, QLoRA trainer, or Studio UI.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Concise description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Hardware & Model Setup
+      description: Chip/RAM (e.g., Apple M2 16GB), active model variant, and macOS version.
+      placeholder: "Apple M2 16GB · qwen2.5-3b-4bit · macOS 15"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      description: Exact steps or anonymized sample transcript showing the issue.
+    validations:
+      required: true
