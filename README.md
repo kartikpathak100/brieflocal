@@ -13,6 +13,9 @@
   <a href="https://github.com/kartikpathak100/brieflocal/releases/tag/v0.2.0">
     <img src="https://img.shields.io/badge/Release-v0.2.0_LoRA_Weights-6366F1?style=for-the-badge&labelColor=111827" alt="Release v0.2.0" />
   </a>
+  <a href="https://huggingface.co/kartikpathak100/brieflocal-qwen2.5-7b-lora">
+    <img src="https://img.shields.io/badge/%F0%9F%A4%97_Hugging_Face-Qwen2.5--7B_LoRA-FFD21E?style=for-the-badge&labelColor=111827" alt="Hugging Face Model" />
+  </a>
   <a href="https://github.com/kartikpathak100/brieflocal/actions/workflows/ci.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/kartikpathak100/brieflocal/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=111827" alt="GitHub Actions CI" />
   </a>
@@ -179,6 +182,9 @@ uv run python src/brieflocal/quantize.py --model Qwen/Qwen2.5-1.5B-Instruct --bi
   <a href="https://github.com/kartikpathak100/brieflocal/releases/tag/v0.2.0">
     <img src="https://img.shields.io/badge/Download_Weights-GitHub_Release_v0.2.0-6366F1?style=for-the-badge&logo=github" alt="Download v0.2.0 Weights" />
   </a>
+  <a href="https://huggingface.co/kartikpathak100/brieflocal-qwen2.5-7b-lora">
+    <img src="https://img.shields.io/badge/%F0%9F%A4%97_Hugging_Face-kartikpathak100%2Fbrieflocal--qwen2.5--7b--lora-FFD21E?style=for-the-badge" alt="Hugging Face Model" />
+  </a>
   <a href="https://colab.research.google.com/github/kartikpathak100/brieflocal/blob/main/notebooks/brieflocal_colab_finetune.ipynb">
     <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab" />
   </a>
@@ -196,6 +202,7 @@ To stop small open-weights models from confusing workarounds, pace notes, and ha
 | **Round 2 (`v2` Hard-Negative Retrain)** | `2` | `41.46s` | **`1.8485`** (`-0.427`) | **`1.7924`** (`-0.231`) | **`63.29%`** (`+3.79%`) | **`1.9246`** |
 
 ### Use or Convert the Pre-Trained Weights
+- **Hugging Face Hub:** [`kartikpathak100/brieflocal-qwen2.5-7b-lora`](https://huggingface.co/kartikpathak100/brieflocal-qwen2.5-7b-lora) (PEFT/QLoRA `adapter_model.safetensors`, tokenizer & A100 benchmarks).
 - **Direct Download (`v0.2.0` Release):** Grab [`brieflocal-7b-lora-v2.zip`](https://github.com/kartikpathak100/brieflocal/releases/tag/v0.2.0) (`~61.9 MB`, extracts `adapter_model.safetensors`, `adapter_config.json`, tokenizer, and metrics).
 - **Retrain Yourself on Free/Pro Colab GPUs:** Open [`notebooks/brieflocal_colab_finetune.ipynb`](notebooks/brieflocal_colab_finetune.ipynb) — automatically selects `Qwen2.5-3B-Instruct` on `T4` (16 GB) or `Qwen2.5-7B-Instruct` on `L4`/`A100` (22 GB+), handles TRL v4 & v5 signatures safely, and exports weights directly or to Google Drive.
 - **Convert Merged Checkpoint to 4-bit Apple MLX & Publish to Hugging Face Hub:**
