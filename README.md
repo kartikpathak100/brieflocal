@@ -28,7 +28,7 @@
   <img src="https://img.shields.io/badge/License-Apache--2.0-6366F1?style=flat-square" alt="Apache-2.0 License" />
   <img src="https://img.shields.io/badge/Apple_Silicon-MLX_4--bit_%2F_8--bit-34D399?style=flat-square&logo=apple&logoColor=white" alt="Apple Silicon MLX" />
   <img src="https://img.shields.io/badge/Whisper_STT-INT8_CTranslate2-38D5F2?style=flat-square" alt="INT8 Whisper" />
-  <img src="https://img.shields.io/badge/Tests-108_Passed-81C995?style=flat-square" alt="108 Tests Passed" />
+  <img src="https://img.shields.io/badge/Tests-109_Passed-81C995?style=flat-square" alt="109 Tests Passed" />
   <img src="https://img.shields.io/badge/MCP-Read--Only_JSON--RPC-9B72CB?style=flat-square" alt="MCP Ready" />
   <img src="https://img.shields.io/badge/Air--Gapped-HF__HUB__OFFLINE%3D1-10B981?style=flat-square" alt="Offline Enforced" />
 </p>
@@ -40,6 +40,7 @@
   <a href="#benchmarks">M2 &amp; A100 Benchmarks</a> ·
   <a href="#qlora-finetuning">Colab QLoRA &amp; Weights</a> ·
   <a href="#quickstart">Quickstart</a> ·
+  <a href="TUTORIAL.md">Tutorial</a> ·
   <a href="STRATEGY.md">Competitive Strategy</a>
 </p>
 
@@ -319,7 +320,7 @@ brieflocal/
 │   ├── heldout_scenarios.json
 │   └── v2/                           # Hard-negative retraining split (52 train / 8 valid / 8 test)
 ├── benchmarks/                       # M2 quantization & Colab A100 evaluation reports
-├── tests/                            # 108 automated tests across 11 test modules
+├── tests/                            # 109 automated tests across 11 test modules
 ├── CONTRIBUTING.md · SECURITY.md · CHANGELOG.md · STRATEGY.md
 └── PRIVACY.md · TERMS.md · THIRD_PARTY_NOTICES.md
 ```

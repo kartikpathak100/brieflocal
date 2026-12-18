@@ -87,6 +87,115 @@ _ORANGE_TINT = "#2D2111"
 _CYAN_TINT = "#122633"
 _RED_TINT = "#2E1514"
 
+_ANIM_FAST = ft.Animation(160, ft.AnimationCurve.EASE_OUT)
+_ANIM_SMOOTH = ft.Animation(240, ft.AnimationCurve.EASE_OUT_CUBIC)
+
+
+def _attach_hover(
+    ctrl: ft.Container,
+    *,
+    normal_bg: Any,
+    hover_bg: Any,
+    normal_border: str | None = None,
+    hover_border: str | None = None,
+    hover_scale: float | None = None,
+) -> ft.Container:
+    ctrl.animate = _ANIM_SMOOTH
+    if hover_scale is not None:
+        ctrl.animate_scale = _ANIM_FAST
+        ctrl.scale = 1.0
+
+    def _on_hover(e: Any) -> None:
+        hovering = e.data in (True, "true")
+        e.control.bgcolor = hover_bg if hovering else normal_bg
+        if normal_border is not None and hover_border is not None:
+            e.control.border = ft.Border.all(1, hover_border if hovering else normal_border)
+        if hover_scale is not None:
+            e.control.scale = hover_scale if hovering else 1.0
+        _safe_update(e.control)
+
+    ctrl.on_hover = _on_hover
+    return ctrl
+
+
+TUTORIAL_STEPS: list[dict[str, Any]] = [
+    {
+        "id": "capture",
+        "badge": "STEP 1 OF 5 · CAPTURE",
+        "title": "Record or Drop Any Meeting",
+        "summary": (
+            "Tap the mic for zero-setup local CoreAudio capture, drop .wav/.m4a/.vtt/.srt files, "
+            "or run `brieflocal watch ~/Recordings` in the background."
+        ),
+        "code": "brieflocal ingest meeting.vtt --repo . --export-md --json",
+        "icon": ft.Icons.GRAPHIC_EQ,
+        "color": Palette.EMERALD,
+        "tint": _GREEN_TINT,
+        "action_label": "Try Spoken / Q3 Sample",
+        "action_id": "studio_sample",
+    },
+    {
+        "id": "grounded",
+        "badge": "STEP 2 OF 5 · GROUNDED JSON",
+        "title": "2-Pass Evidence-Anchored Extraction",
+        "summary": (
+            "Turns are chunked cleanly with Pass 1 JSON extraction, speaker normalization, deduplication, "
+            "and verbatim quote verification so local 3B/7B models don't hallucinate."
+        ),
+        "code": "cat notes.txt | brieflocal distill - --repo . --json --save",
+        "icon": ft.Icons.VERIFIED_OUTLINED,
+        "color": Palette.PRIMARY,
+        "tint": _BLUE_TINT,
+        "action_label": "Load Sample in Studio",
+        "action_id": "studio_sample",
+    },
+    {
+        "id": "memory",
+        "badge": "STEP 3 OF 5 · CROSS-MEETING RAG",
+        "title": "Hybrid Search & Decision Reversal Diffs",
+        "summary": (
+            "Query across weeks of calls using combined SQLite FTS5 + local 256-dim semantic vectors, "
+            "spot overdue actions, and trace when a team reversed an earlier decision."
+        ),
+        "code": 'brieflocal search "webhook retention policy" --mode hybrid --json',
+        "icon": ft.Icons.FORUM_OUTLINED,
+        "color": Palette.CYAN,
+        "tint": _CYAN_TINT,
+        "action_label": "Open Ask Memory",
+        "action_id": "ask",
+    },
+    {
+        "id": "mcp",
+        "badge": "STEP 4 OF 5 · FREE LOCAL MCP",
+        "title": "Zero-Config Claude, Cursor & Claude Code MCP",
+        "summary": (
+            "100% free & read-only stdio MCP (10 tools + `meeting://latest` & `meeting://{id}` resources). "
+            "Plug past decisions, blockers, and overdue tasks straight into your IDE in one command."
+        ),
+        "code": "brieflocal mcp install --client cursor\nbrieflocal mcp install --client claude-code",
+        "icon": ft.Icons.TERMINAL,
+        "color": Palette.PRIMARY,
+        "tint": _BLUE_TINT,
+        "action_label": "Open MCP Settings",
+        "action_id": "settings_mcp",
+    },
+    {
+        "id": "quant",
+        "badge": "STEP 5 OF 5 · APPLE SILICON ENGINE",
+        "title": "Per-Device MLX Quantization & Task Export",
+        "summary": (
+            "Auto-tuned 4-bit/8-bit Apple Silicon Metal inference with live speed benchmarks, "
+            "Obsidian `[[@Speaker]]` vault sync, and one-click `TODO.md` / `gh issue create` exports."
+        ),
+        "code": "brieflocal export --format todo --out TODO.md\nbrieflocal sync-vault",
+        "icon": ft.Icons.SPEED_OUTLINED,
+        "color": Palette.AMBER,
+        "tint": _ORANGE_TINT,
+        "action_label": "Open Quant Lab",
+        "action_id": "quant_lab",
+    },
+]
+
 
 def is_compact_width(width: float | int | None) -> bool:
     return width is not None and float(width) < 720.0
@@ -123,6 +232,7 @@ def styled_card(
     col: Any = None,
     radius: int = 12,
     on_click: Any = None,
+    interactive: bool = False,
 ) -> ft.Container:
     kw: dict[str, Any] = {
         "content": content,
@@ -130,12 +240,24 @@ def styled_card(
         "bgcolor": bgcolor,
         "border": ft.Border.all(1, border_color),
         "border_radius": ft.BorderRadius.all(radius),
+        "animate": _ANIM_SMOOTH,
     }
     if col is not None:
         kw["col"] = col
     if on_click is not None:
         kw["on_click"] = on_click
-    return ft.Container(**kw)
+    card = ft.Container(**kw)
+    if interactive or on_click is not None:
+        hover_bg = "#232327" if bgcolor == Palette.CARD else Palette.SURFACE_ALT
+        _attach_hover(
+            card,
+            normal_bg=bgcolor,
+            hover_bg=hover_bg,
+            normal_border=border_color,
+            hover_border=_BORDER_STRONG,
+            hover_scale=1.012,
+        )
+    return card
 
 
 def pill_badge(label: str, color: str, text_color: str = Palette.TEXT) -> ft.Container:
@@ -299,8 +421,11 @@ class BriefLocalApp:
         self.last_answer: Answer | None = None
         self.show_raw = False
         self.current_title = "Untitled meeting"
+        self.tutorial_step = 0
+        self._pulse_phase = False
         self._last_layout_mode: str | None = None
         self._last_compact: bool | None = None
+        self._shell_compact: bool | None = None
 
         self._init_controls()
         self._configure_page()
@@ -378,6 +503,16 @@ class BriefLocalApp:
         self.import_field = self._tf(hint_text="/path/to/recording.m4a or .wav", expand=True)
 
         self.timer_text = ft.Text("00:00", size=14, weight=ft.FontWeight.W_600, color=Palette.ROSE)
+        self._recording_dot = ft.Container(
+            width=8,
+            height=8,
+            border_radius=ft.BorderRadius.all(4),
+            bgcolor=Palette.ROSE,
+            opacity=1.0,
+            scale=1.0,
+            animate_opacity=_ANIM_SMOOTH,
+            animate_scale=_ANIM_SMOOTH,
+        )
         self.level_bar = ft.ProgressBar(
             value=0.0,
             color=Palette.EMERALD,
@@ -387,6 +522,29 @@ class BriefLocalApp:
             expand=True,
         )
         self.status_label = ft.Text(self.status_text, size=11, color=Palette.SUBTLE)
+
+        self._top_bar_host = ft.Container()
+        self._sidebar_shell = ft.Container(
+            width=240 if self.sidebar_expanded else 68,
+            bgcolor=Palette.SIDEBAR,
+            border=ft.Border.only(right=ft.BorderSide(1, _HAIRLINE)),
+            padding=ft.Padding.symmetric(horizontal=10, vertical=12),
+            animate=_ANIM_SMOOTH,
+        )
+        self._view_switcher = ft.AnimatedSwitcher(
+            content=ft.Container(key="view-init", expand=True),
+            duration=220,
+            reverse_duration=140,
+            transition=ft.AnimatedSwitcherTransition.FADE,
+            switch_in_curve=ft.AnimationCurve.EASE_OUT_CUBIC,
+            switch_out_curve=ft.AnimationCurve.EASE_IN,
+            expand=True,
+        )
+        self._body_host = ft.Container(content=self._view_switcher, expand=True)
+        self._tutorial_switcher: ft.AnimatedSwitcher | None = None
+        self._tutorial_dots_row: ft.Row | None = None
+        self._tutorial_prev_btn: ft.TextButton | None = None
+        self._tutorial_next_btn: ft.FilledButton | None = None
 
         self.question_field = ft.TextField(
             hint_text="Ask anything across your past meetings...",
@@ -572,8 +730,12 @@ class BriefLocalApp:
         while self.recorder.is_recording:
             self.timer_text.value = _mmss(self.recorder.elapsed_seconds())
             self.level_bar.value = self.recorder.normalized_level()
+            self._pulse_phase = not self._pulse_phase
+            self._recording_dot.opacity = 0.35 if self._pulse_phase else 1.0
+            self._recording_dot.scale = 1.28 if self._pulse_phase else 1.0
             _safe_update(self.timer_text)
             _safe_update(self.level_bar)
+            _safe_update(self._recording_dot)
             await asyncio.sleep(0.25)
 
     async def _stop_and_process(self) -> None:
@@ -1049,6 +1211,163 @@ class BriefLocalApp:
             self.is_benchmarking = False
             self._render_shell()
 
+    # ---- interactive tutorial ------------------------------------------
+    def _build_tutorial_slide(self, step_idx: int) -> ft.Container:
+        step = TUTORIAL_STEPS[step_idx]
+        return ft.Container(
+            key=f"tut-step-{step['id']}",
+            padding=ft.Padding.only(top=6, bottom=4),
+            content=ft.Column(
+                [
+                    ft.Row(
+                        [
+                            _icon_badge(step["icon"], step["color"], step["tint"], 38),
+                            ft.Column(
+                                [
+                                    pill_badge(step["badge"], step["tint"], step["color"]),
+                                    ft.Text(step["title"], size=16, weight=ft.FontWeight.W_600, color=Palette.TEXT),
+                                ],
+                                spacing=4,
+                                expand=True,
+                            ),
+                        ],
+                        spacing=12,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                    ft.Text(step["summary"], size=13, color=Palette.MUTED),
+                    ft.Container(
+                        padding=ft.Padding.all(12),
+                        bgcolor=Palette.SIDEBAR,
+                        border=ft.Border.all(1, _HAIRLINE),
+                        border_radius=ft.BorderRadius.all(8),
+                        content=ft.Text(step["code"], size=11, color=Palette.CYAN, selectable=True),
+                    ),
+                    ft.Row(
+                        [
+                            ft.OutlinedButton(
+                                content=step["action_label"],
+                                icon=ft.Icons.ARROW_FORWARD,
+                                style=_btn_style(radius=8, pad_h=12, pad_v=6, border_color=_BORDER_STRONG),
+                                on_click=lambda _e, aid=step["action_id"]: self._run_tutorial_action(aid),
+                            )
+                        ],
+                        alignment=ft.MainAxisAlignment.START,
+                    ),
+                ],
+                spacing=12,
+            ),
+        )
+
+    def _build_tutorial_dots(self, active_idx: int) -> list[ft.Control]:
+        dots: list[ft.Control] = []
+        for idx in range(len(TUTORIAL_STEPS)):
+            is_cur = idx == active_idx
+            dots.append(
+                ft.Container(
+                    width=24 if is_cur else 7,
+                    height=7,
+                    border_radius=ft.BorderRadius.all(4),
+                    bgcolor=Palette.PRIMARY if is_cur else _BORDER_STRONG,
+                    animate=_ANIM_SMOOTH,
+                    on_click=lambda _e, t=idx: self._set_tutorial_step(t),
+                )
+            )
+        return dots
+
+    def _set_tutorial_step(self, step_idx: int) -> None:
+        self.tutorial_step = max(0, min(len(TUTORIAL_STEPS) - 1, int(step_idx)))
+        if self._tutorial_switcher is not None:
+            self._tutorial_switcher.content = self._build_tutorial_slide(self.tutorial_step)
+            _safe_update(self._tutorial_switcher)
+        if self._tutorial_dots_row is not None:
+            self._tutorial_dots_row.controls = self._build_tutorial_dots(self.tutorial_step)
+            _safe_update(self._tutorial_dots_row)
+        if self._tutorial_prev_btn is not None:
+            self._tutorial_prev_btn.disabled = self.tutorial_step == 0
+            _safe_update(self._tutorial_prev_btn)
+        if self._tutorial_next_btn is not None:
+            self._tutorial_next_btn.content = "Done" if self.tutorial_step == len(TUTORIAL_STEPS) - 1 else "Next"
+            _safe_update(self._tutorial_next_btn)
+
+    def _close_tutorial(self, mark_seen: bool = True) -> None:
+        if mark_seen:
+            self.store.set_flag("tutorial_seen", True)
+        try:
+            self.page.pop_dialog()
+        except Exception:
+            pass
+
+    def _run_tutorial_action(self, action_id: str) -> None:
+        self._close_tutorial(mark_seen=False)
+        if action_id == "studio_sample":
+            self.active_tab = 0
+            self._load_sample("product_sync")
+        elif action_id == "ask":
+            self._on_nav_change(1)
+        elif action_id == "quant_lab":
+            self._on_nav_change(3)
+        elif action_id == "settings_mcp":
+            self._on_nav_change(4)
+
+    def _open_tutorial(self, _e: Any = None) -> None:
+        self.tutorial_step = 0
+        self._tutorial_switcher = ft.AnimatedSwitcher(
+            content=self._build_tutorial_slide(0),
+            duration=220,
+            reverse_duration=140,
+            transition=ft.AnimatedSwitcherTransition.FADE,
+            switch_in_curve=ft.AnimationCurve.EASE_OUT_CUBIC,
+            switch_out_curve=ft.AnimationCurve.EASE_IN,
+        )
+        self._tutorial_dots_row = ft.Row(self._build_tutorial_dots(0), spacing=6, vertical_alignment=ft.CrossAxisAlignment.CENTER)
+        self._tutorial_prev_btn = ft.TextButton(
+            content="Back",
+            disabled=True,
+            on_click=lambda _: self._set_tutorial_step(self.tutorial_step - 1),
+        )
+        self._tutorial_next_btn = ft.FilledButton(
+            content="Next",
+            bgcolor=Palette.PRIMARY,
+            color="#FFFFFF",
+            style=_btn_style(radius=8, pad_h=16, pad_v=8),
+            on_click=lambda _: (
+                self._close_tutorial(True)
+                if self.tutorial_step >= len(TUTORIAL_STEPS) - 1
+                else self._set_tutorial_step(self.tutorial_step + 1)
+            ),
+        )
+        dlg = ft.AlertDialog(
+            modal=True,
+            bgcolor=Palette.CARD,
+            shape=ft.RoundedRectangleBorder(radius=16),
+            title=ft.Row(
+                [
+                    sparkle_avatar(24),
+                    ft.Text("BriefLocal Interactive Guide", size=16, weight=ft.FontWeight.W_600, color=Palette.TEXT),
+                ],
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            content=ft.Container(
+                width=480,
+                content=ft.Column(
+                    [
+                        self._tutorial_switcher,
+                        ft.Divider(height=1, thickness=1, color=_HAIRLINE),
+                        self._tutorial_dots_row,
+                    ],
+                    spacing=12,
+                    tight=True,
+                ),
+            ),
+            actions=[
+                ft.TextButton(content="Close", on_click=lambda _: self._close_tutorial(True)),
+                self._tutorial_prev_btn,
+                self._tutorial_next_btn,
+            ],
+        )
+        self.page.show_dialog(dlg)
+
     # ---- Apple macOS Sequoia Window Chrome: Top Bar & Sidebar -----------
     def _build_top_bar(self, layout_mode: str) -> ft.Container:
         compact = layout_mode == "mobile"
@@ -1169,6 +1488,32 @@ class BriefLocalApp:
             ),
         )
 
+        tutorial_btn = _attach_hover(
+            ft.Container(
+                padding=ft.Padding.symmetric(horizontal=10, vertical=5),
+                bgcolor=Palette.CARD,
+                border=ft.Border.all(1, _CARD_BORDER),
+                border_radius=ft.BorderRadius.all(999),
+                tooltip="Open interactive tutorial",
+                on_click=self._open_tutorial,
+                content=ft.Row(
+                    [
+                        ft.Icon(ft.Icons.SCHOOL_OUTLINED, size=14, color=Palette.PRIMARY),
+                        ft.Text("Tutorial", size=11, weight=ft.FontWeight.W_500, color=Palette.TEXT)
+                        if not compact
+                        else ft.Container(width=0, height=0),
+                    ],
+                    spacing=5,
+                    tight=True,
+                ),
+            ),
+            normal_bg=Palette.CARD,
+            hover_bg=Palette.SURFACE_ALT,
+            normal_border=_CARD_BORDER,
+            hover_border=_BORDER_STRONG,
+            hover_scale=1.02,
+        )
+
         return ft.Container(
             height=52,
             padding=ft.Padding.symmetric(horizontal=12 if compact else 22),
@@ -1177,7 +1522,7 @@ class BriefLocalApp:
             content=ft.Row(
                 [
                     ft.Row(left_items, spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
-                    status_pill,
+                    ft.Row([tutorial_btn, status_pill], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
                 ],
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -1226,7 +1571,7 @@ class BriefLocalApp:
             )
         )
 
-        new_btn = (
+        new_btn = _attach_hover(
             ft.Container(
                 height=36,
                 padding=ft.Padding.symmetric(horizontal=12),
@@ -1252,7 +1597,10 @@ class BriefLocalApp:
                 tooltip="New Brief",
                 on_click=self._new_brief,
                 content=ft.Icon(ft.Icons.EDIT_NOTE, size=18, color="#FFFFFF"),
-            )
+            ),
+            normal_bg=Palette.PRIMARY,
+            hover_bg="#2194FF",
+            hover_scale=1.02,
         )
 
         nav_items: list[ft.Control] = []
@@ -1270,20 +1618,24 @@ class BriefLocalApp:
                         color=Palette.ACTIVE_TEXT if active else Palette.MUTED,
                     )
                 )
-            nav_items.append(
-                ft.Container(
-                    padding=ft.Padding.symmetric(horizontal=10, vertical=8),
-                    border_radius=ft.BorderRadius.all(8),
-                    bgcolor=Palette.ACTIVE_PILL if active else ft.Colors.TRANSPARENT,
-                    tooltip=None if expanded else label,
-                    on_click=lambda _e, target=idx: self._on_nav_change(target),
-                    content=ft.Row(
-                        row_controls,
-                        spacing=10,
-                        alignment=ft.MainAxisAlignment.START if expanded else ft.MainAxisAlignment.CENTER,
-                    ),
-                )
+            nav_bg = Palette.ACTIVE_PILL if active else ft.Colors.TRANSPARENT
+            nav_row = ft.Container(
+                padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+                border_radius=ft.BorderRadius.all(8),
+                bgcolor=nav_bg,
+                tooltip=None if expanded else label,
+                on_click=lambda _e, target=idx: self._on_nav_change(target),
+                content=ft.Row(
+                    row_controls,
+                    spacing=10,
+                    alignment=ft.MainAxisAlignment.START if expanded else ft.MainAxisAlignment.CENTER,
+                ),
             )
+            if not active:
+                _attach_hover(nav_row, normal_bg=ft.Colors.TRANSPARENT, hover_bg="#1F1F23")
+            else:
+                nav_row.animate = _ANIM_SMOOTH
+            nav_items.append(nav_row)
 
         recent_section: list[ft.Control] = []
         if expanded:
@@ -1303,10 +1655,11 @@ class BriefLocalApp:
                 )
             else:
                 for m in meetings:
-                    recent_section.append(
+                    recent_row = _attach_hover(
                         ft.Container(
                             padding=ft.Padding.symmetric(horizontal=8, vertical=6),
                             border_radius=ft.BorderRadius.all(8),
+                            bgcolor=ft.Colors.TRANSPARENT,
                             on_click=lambda _e, mm=m: self._open_meeting(mm),
                             content=ft.Row(
                                 [
@@ -1322,8 +1675,11 @@ class BriefLocalApp:
                                 ],
                                 spacing=8,
                             ),
-                        )
+                        ),
+                        normal_bg=ft.Colors.TRANSPARENT,
+                        hover_bg="#1F1F23",
                     )
+                    recent_section.append(recent_row)
 
         footer = (
             ft.Container(
@@ -1345,23 +1701,19 @@ class BriefLocalApp:
             else ft.Container(height=0)
         )
 
-        return ft.Container(
-            width=width,
-            bgcolor=Palette.SIDEBAR,
-            border=ft.Border.only(right=ft.BorderSide(1, _HAIRLINE)),
-            padding=ft.Padding.symmetric(horizontal=10, vertical=12),
-            content=ft.Column(
-                [
-                    header_row,
-                    ft.Container(padding=ft.Padding.only(top=6, bottom=6), content=new_btn),
-                    ft.Column(nav_items, spacing=2),
-                    ft.Column(recent_section, spacing=2, scroll=ft.ScrollMode.AUTO, expand=True),
-                    footer,
-                ],
-                spacing=4,
-                expand=True,
-            ),
+        self._sidebar_shell.width = width
+        self._sidebar_shell.content = ft.Column(
+            [
+                header_row,
+                ft.Container(padding=ft.Padding.only(top=6, bottom=6), content=new_btn),
+                ft.Column(nav_items, spacing=2),
+                ft.Column(recent_section, spacing=2, scroll=ft.ScrollMode.AUTO, expand=True),
+                footer,
+            ],
+            spacing=4,
+            expand=True,
         )
+        return self._sidebar_shell
 
     # ---- Studio View (Apple Document Canvas + Refined Dock) -------------
     def _build_hero_state(self) -> ft.Control:
@@ -1437,13 +1789,21 @@ class BriefLocalApp:
             run_spacing=12,
         )
 
+        hero_badge = sparkle_avatar(38 if is_mobile else 46)
+        hero_badge.animate_scale = _ANIM_FAST
+        hero_badge.scale = 1.0
+        hero_badge.on_hover = lambda e: (
+            setattr(e.control, "scale", 1.08 if e.data in (True, "true") else 1.0),
+            _safe_update(e.control),
+        )
+
         return ft.Container(
             padding=ft.Padding.only(top=18 if is_mobile else 42, bottom=16),
             content=ft.Column(
                 [
                     ft.Column(
                         [
-                            sparkle_avatar(38 if is_mobile else 46),
+                            hero_badge,
                             ft.Text(
                                 "BriefLocal Studio",
                                 size=26 if is_mobile else 32,
@@ -1759,34 +2119,44 @@ class BriefLocalApp:
             ],
         )
 
-        mic_btn = ft.Container(
-            width=34,
-            height=34,
-            border_radius=ft.BorderRadius.all(8),
-            bgcolor=_RED_TINT if rec else Palette.SURFACE_ALT,
-            alignment=ft.Alignment.CENTER,
-            tooltip="Stop & transcribe" if rec else "Record meeting offline",
-            on_click=None if (busy and not rec) else self._toggle_record,
-            content=ft.Icon(
-                ft.Icons.STOP_CIRCLE if rec else ft.Icons.MIC_NONE,
-                size=18,
-                color=Palette.ROSE if rec else Palette.TEXT,
+        mic_btn = _attach_hover(
+            ft.Container(
+                width=34,
+                height=34,
+                border_radius=ft.BorderRadius.all(8),
+                bgcolor=_RED_TINT if rec else Palette.SURFACE_ALT,
+                alignment=ft.Alignment.CENTER,
+                tooltip="Stop & transcribe" if rec else "Record meeting offline",
+                on_click=None if (busy and not rec) else self._toggle_record,
+                content=ft.Icon(
+                    ft.Icons.STOP_CIRCLE if rec else ft.Icons.MIC_NONE,
+                    size=18,
+                    color=Palette.ROSE if rec else Palette.TEXT,
+                ),
             ),
+            normal_bg=_RED_TINT if rec else Palette.SURFACE_ALT,
+            hover_bg=_RED_TINT if rec else "#3A3A3E",
+            hover_scale=1.06,
         )
 
-        send_btn = ft.Container(
-            width=34,
-            height=34,
-            border_radius=ft.BorderRadius.all(17),
-            bgcolor=Palette.SURFACE_ALT if busy else Palette.PRIMARY,
-            alignment=ft.Alignment.CENTER,
-            tooltip="Distill on-device",
-            on_click=None if busy else self._distill_click,
-            content=ft.Icon(
-                ft.Icons.HOURGLASS_TOP if busy else ft.Icons.ARROW_UPWARD,
-                size=18,
-                color=Palette.SUBTLE if busy else Palette.PRIMARY_DARK,
+        send_btn = _attach_hover(
+            ft.Container(
+                width=34,
+                height=34,
+                border_radius=ft.BorderRadius.all(17),
+                bgcolor=Palette.SURFACE_ALT if busy else Palette.PRIMARY,
+                alignment=ft.Alignment.CENTER,
+                tooltip="Distill on-device",
+                on_click=None if busy else self._distill_click,
+                content=ft.Icon(
+                    ft.Icons.HOURGLASS_TOP if busy else ft.Icons.ARROW_UPWARD,
+                    size=18,
+                    color=Palette.SUBTLE if busy else Palette.PRIMARY_DARK,
+                ),
             ),
+            normal_bg=Palette.SURFACE_ALT if busy else Palette.PRIMARY,
+            hover_bg=Palette.SURFACE_ALT if busy else "#2194FF",
+            hover_scale=1.0 if busy else 1.08,
         )
 
         composer_children: list[ft.Control] = []
@@ -1798,7 +2168,7 @@ class BriefLocalApp:
                     border_radius=ft.BorderRadius.all(10),
                     content=ft.Row(
                         [
-                            ft.Container(width=8, height=8, border_radius=ft.BorderRadius.all(4), bgcolor=Palette.ROSE),
+                            self._recording_dot,
                             self.timer_text,
                             self.level_bar,
                             ft.TextButton(content="Stop", on_click=self._toggle_record),
@@ -2577,33 +2947,58 @@ class BriefLocalApp:
             self._settings_view,
         ][self.active_tab]()
 
+    def _view_transition_key(self) -> str:
+        if self.active_tab == 0:
+            has_notes = bool((self.notes_field.value or "").strip())
+            show_hero = (
+                self.last_result is None
+                and self.last_stt is None
+                and not self.is_running
+                and not self.is_transcribing
+                and not has_notes
+            )
+            return f"tab-0-hero-{show_hero}-run-{self.is_running}-{self.is_transcribing}-res-{bool(self.last_result)}"
+        return f"tab-{self.active_tab}"
+
     def _render_shell(self) -> None:
         layout_mode = device_layout_mode(self.page.width)
         compact = is_compact_width(self.page.width)
         self._last_layout_mode = layout_mode
         self._last_compact = compact
-        top_bar = self._build_top_bar(layout_mode)
-        body = ft.Container(
+
+        self._top_bar_host.content = self._build_top_bar(layout_mode)
+        self._body_host.padding = ft.Padding.symmetric(
+            horizontal=14 if layout_mode == "mobile" else 32,
+            vertical=14,
+        )
+        self._view_switcher.content = ft.Container(
+            key=self._view_transition_key(),
             content=self._active_view(),
-            padding=ft.Padding.symmetric(horizontal=14 if layout_mode == "mobile" else 32, vertical=14),
             expand=True,
         )
 
-        self.page.controls.clear()
-        if compact:
-            self.page.navigation_bar = ft.NavigationBar(
-                selected_index=self.active_tab,
-                bgcolor=Palette.SIDEBAR,
-                indicator_color=Palette.ACTIVE_PILL,
-                on_change=lambda e: self._on_nav_change(int(e.control.selected_index)),
-                destinations=[ft.NavigationBarDestination(icon=i, label=t) for i, t in zip(TAB_ICONS, TABS)],
-            )
-            self.page.add(ft.Column([top_bar, body], spacing=0, expand=True))
+        if self._shell_compact != compact or not self.page.controls:
+            self._shell_compact = compact
+            self.page.controls.clear()
+            if compact:
+                self.page.navigation_bar = ft.NavigationBar(
+                    selected_index=self.active_tab,
+                    bgcolor=Palette.SIDEBAR,
+                    indicator_color=Palette.ACTIVE_PILL,
+                    on_change=lambda e: self._on_nav_change(int(e.control.selected_index)),
+                    destinations=[ft.NavigationBarDestination(icon=i, label=t) for i, t in zip(TAB_ICONS, TABS)],
+                )
+                self.page.add(ft.Column([self._top_bar_host, self._body_host], spacing=0, expand=True))
+            else:
+                self.page.navigation_bar = None
+                sidebar = self._build_sidebar()
+                main_pane = ft.Column([self._top_bar_host, self._body_host], spacing=0, expand=True)
+                self.page.add(ft.Row([sidebar, main_pane], spacing=0, expand=True))
         else:
-            self.page.navigation_bar = None
-            sidebar = self._build_sidebar()
-            main_pane = ft.Column([top_bar, body], spacing=0, expand=True)
-            self.page.add(ft.Row([sidebar, main_pane], spacing=0, expand=True))
+            if compact and isinstance(self.page.navigation_bar, ft.NavigationBar):
+                self.page.navigation_bar.selected_index = self.active_tab
+            elif not compact:
+                self._build_sidebar()
         self.page.update()
 
 
