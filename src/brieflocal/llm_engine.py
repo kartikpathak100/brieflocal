@@ -168,7 +168,13 @@ WORKFLOW_MODES: dict[str, WorkflowMode] = {
             "edge-case input/encoding crashes, PTO/demo coverage gaps, compliance deletion rules ('do not delete under X days'), "
             "and unfulfilled side asks ('still owes link X').\n"
             "5. Keep separate deliverables separate: never merge two distinct tasks or risks from one speaker into a single bullet. "
-            "Rewrite concisely in third person with no raw dicts or verbatim transcript dumps."
+            "Rewrite concisely in third person with no raw dicts or verbatim transcript dumps.\n"
+            "6. Dependency direction: In '<Task> is waiting on <Owner>', <Owner> must be the person delivering the prerequisite/blocker — "
+            "never the person assigned to execute <Task>.\n"
+            "7. Rejected vs. accepted: Do NOT list explicitly rejected proposals (e.g., 'don't bother with X', 'skip Y') "
+            "under 'Accepted Trade-Offs & Launch Risks'.\n"
+            "8. Before/after metrics: When a speaker gives a baseline volume and a post-fix volume "
+            "(e.g., 'from 180 GB/day down to 72 GB/day'), keep the baseline as the starting number and the lower number as what remains — never swap them."
         ),
         output_instruction=(
             "Output ONLY these three Markdown sections (single-line bullets, zero duplicate bullets across sections; "

@@ -499,6 +499,9 @@ def test_risk_radar_prompt_rules_and_guardrail_formatter() -> None:
     assert "Strict separation from Action Items" in sys_p
     assert "Zero hallucinated risks" in sys_p
     assert "reduced from 90 days to 30 days" in sys_p
+    assert "Dependency direction:" in sys_p
+    assert "Rejected vs. accepted:" in sys_p
+    assert "Before/after metrics:" in sys_p
     assert "None noted." in out_p
     assert "<Blocked task or pending ask> is waiting on <blocker/owner>" in out_p
 
