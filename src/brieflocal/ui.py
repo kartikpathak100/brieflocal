@@ -361,6 +361,7 @@ class BriefLocalApp:
             multiline=True,
             min_lines=1,
             max_lines=6,
+            expand=True,
             bgcolor=ft.Colors.TRANSPARENT,
             color=Palette.TEXT,
             border=ft.NoInputBorder(),
@@ -1401,7 +1402,7 @@ class BriefLocalApp:
             [
                 starter_card(
                     "Spoken Voice Demo",
-                    "Synthesize local speech → INT8 Whisper → 4-bit MLX brief",
+                    "Synthesize local speech · INT8 Whisper · 4-bit MLX brief",
                     ft.Icons.RECORD_VOICE_OVER_OUTLINED,
                     Palette.EMERALD,
                     _GREEN_TINT,
@@ -1810,7 +1811,7 @@ class BriefLocalApp:
 
         composer_children.extend(
             [
-                self.notes_field,
+                ft.Row([self.notes_field]),
                 ft.Row(
                     [
                         ft.Row(
@@ -2470,32 +2471,36 @@ class BriefLocalApp:
             ]
         )
 
-        mcp_card = styled_card(
-            ft.Column(
-                [
-                    ft.Text(
-                        "Read-only access to your local SQLite meeting memory for Claude Desktop or Cursor.",
-                        size=12,
-                        color=Palette.MUTED,
+        mcp_card = _inset_group(
+            [
+                ft.Container(
+                    padding=ft.Padding.all(16),
+                    content=ft.Column(
+                        [
+                            ft.Text(
+                                "Read-only access to your local SQLite meeting memory for Claude Desktop or Cursor.",
+                                size=12,
+                                color=Palette.MUTED,
+                            ),
+                            ft.Container(
+                                padding=ft.Padding.all(12),
+                                bgcolor=Palette.SIDEBAR,
+                                border=ft.Border.all(1, _HAIRLINE),
+                                border_radius=ft.BorderRadius.all(8),
+                                content=ft.Text(
+                                    '{"mcpServers": {"brieflocal": {"command": "<project>/.venv/bin/python", '
+                                    '"args": ["<project>/src/brieflocal/mcp_server.py"]}}}',
+                                    size=11,
+                                    color=Palette.MUTED,
+                                    selectable=True,
+                                ),
+                            ),
+                        ],
+                        spacing=8,
+                        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                     ),
-                    ft.Container(
-                        padding=ft.Padding.all(12),
-                        bgcolor=Palette.SIDEBAR,
-                        border=ft.Border.all(1, _HAIRLINE),
-                        border_radius=ft.BorderRadius.all(8),
-                        content=ft.Text(
-                            '{"mcpServers": {"brieflocal": {"command": "<project>/.venv/bin/python", '
-                            '"args": ["<project>/src/brieflocal/mcp_server.py"]}}}',
-                            size=11,
-                            color=Palette.MUTED,
-                            selectable=True,
-                        ),
-                    ),
-                ],
-                spacing=8,
-            ),
-            padding=16,
-            radius=12,
+                )
+            ]
         )
 
         lic_footer = ft.Container(
@@ -2545,6 +2550,7 @@ class BriefLocalApp:
                     ],
                     spacing=8,
                     scroll=ft.ScrollMode.AUTO,
+                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                     expand=True,
                 ),
             ),

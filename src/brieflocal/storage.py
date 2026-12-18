@@ -15,7 +15,7 @@ from brieflocal.model_registry import ModelRegistry
 
 
 AI_VERIFICATION_DISCLAIMER = (
-    "AI-generated draft (local 0.5B quantized model) — may omit facts, dates, or action items. "
+    "AI-generated draft (local quantized model) — may omit facts, dates, or action items. "
     "Always verify against original notes before making decisions or sending external communications."
 )
 
