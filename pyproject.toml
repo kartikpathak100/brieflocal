@@ -1,7 +1,11 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "brieflocal"
-version = "0.1.0"
-description = "100% Offline, NDA-Safe Meeting & Notes Distiller powered by locally quantized Apple MLX Qwen2.5-0.5B."
+version = "0.3.0"
+description = "100% Offline, Grounded Structured Context Engine & Zero-Config Local MCP Server for Meetings."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -13,10 +17,17 @@ dependencies = [
     "safetensors>=0.4.0",
 ]
 
+[project.scripts]
+brieflocal = "brieflocal.cli:main"
+brieflocal-mcp = "brieflocal.mcp_server:main"
+
 [dependency-groups]
 dev = [
     "pytest>=8.0",
 ]
+
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

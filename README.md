@@ -28,7 +28,7 @@
   <img src="https://img.shields.io/badge/License-Apache--2.0-6366F1?style=flat-square" alt="Apache-2.0 License" />
   <img src="https://img.shields.io/badge/Apple_Silicon-MLX_4--bit_%2F_8--bit-34D399?style=flat-square&logo=apple&logoColor=white" alt="Apple Silicon MLX" />
   <img src="https://img.shields.io/badge/Whisper_STT-INT8_CTranslate2-38D5F2?style=flat-square" alt="INT8 Whisper" />
-  <img src="https://img.shields.io/badge/Tests-99_Passed-81C995?style=flat-square" alt="99 Tests Passed" />
+  <img src="https://img.shields.io/badge/Tests-104_Passed-81C995?style=flat-square" alt="104 Tests Passed" />
   <img src="https://img.shields.io/badge/MCP-Read--Only_JSON--RPC-9B72CB?style=flat-square" alt="MCP Ready" />
   <img src="https://img.shields.io/badge/Air--Gapped-HF__HUB__OFFLINE%3D1-10B981?style=flat-square" alt="Offline Enforced" />
 </p>
@@ -223,48 +223,48 @@ uv run python -m brieflocal.publish_hf \
 
 <h2 id="memory-rag-mcp">Cross-Meeting SQLite FTS5 RAG, Obsidian Vault &amp; MCP Server</h2>
 
-- **Offline Cross-Meeting Memory (`src/brieflocal/memory.py`):** Indexes transcripts and rendered briefs into `90`-word overlapping chunks (`CHUNK_OVERLAP = 20`) inside SQLite WAL + `FTS5` virtual tables (`chunks_fts`), sanitizes natural-language questions via `fts_query()` into safe `OR` tokens, synthesizes cited answers across weeks of calls completely offline, and maintains a unified `action_items` table.
+- **Offline Cross-Meeting Memory (`src/brieflocal/memory.py`):** Indexes transcripts and rendered briefs into `90`-word overlapping chunks (`CHUNK_OVERLAP = 20`) inside SQLite WAL + `FTS5` virtual tables (`chunks_fts`), queries decisions (`list_decisions`), blockers (`list_blockers`), and owner-filtered action items (`open_action_items`), and synthesizes cited answers across weeks of calls completely offline.
 - **Zero-Lock-In Obsidian Export (`src/brieflocal/vault.py`):** Exports clean YAML-frontmatter Markdown files (`title`, `date`, `meeting_id`, `audio_seconds`, `tags: [meeting, brieflocal]`) with Summary, Decisions, Action Items checkboxes, Risks, Quotes, and raw Transcript straight to `~/BriefLocal Vault`.
-- **Read-Only Local MCP Server (`src/brieflocal/mcp_server.py`):** Exposes `search_meetings`, `list_action_items`, `get_meeting`, and `list_meetings` over stdio JSON-RPC (`2024-11-05`) with zero write/delete mutations allowed:
+- **100% Free, Zero-Config Local MCP (`src/brieflocal/mcp_config.py`, `src/brieflocal/mcp_server.py`):** Unlike tools that gate MCP behind paid plans, BriefLocal registers its read-only stdio JSON-RPC server (`2024-11-05`) into Claude Desktop, Cursor, Claude Code, or Windsurf in one command and exposes schema-clean tools (`search_meetings`, `list_action_items`, `list_decisions`, `list_blockers`, `get_structured_brief`, `get_meeting`, `list_meetings`) plus JSON resources (`brieflocal://meetings`, `brieflocal://action-items`, `brieflocal://decisions`, `brieflocal://blockers`):
 
-<details>
-<summary><strong>🔌 Connect Claude Desktop or Cursor via Local MCP Server</strong></summary>
-
-```json
-{
-  "mcpServers": {
-    "brieflocal": {
-      "command": "/ABSOLUTE/PATH/TO/brieflocal/.venv/bin/python",
-      "args": ["/ABSOLUTE/PATH/TO/brieflocal/src/brieflocal/mcp_server.py"]
-    }
-  }
-}
+```bash
+# Zero-config 1-command install for Claude Desktop, Cursor, Claude Code, or Windsurf:
+brieflocal mcp install --client claude
+brieflocal mcp install --client cursor
+brieflocal mcp install --client print   # Inspect generated JSON without writing
 ```
-
-</details>
 
 ---
 
-<h2 id="quickstart">Quickstart (Apple Silicon macOS)</h2>
+<h2 id="quickstart">CLI &amp; MCP Quickstart (Lightweight Context Engine)</h2>
+
+Use BriefLocal as a fast, zero-GUI CLI alongside any audio recorder — or launch the optional local Flet UI:
 
 ```bash
 git clone https://github.com/kartikpathak100/brieflocal.git
 cd brieflocal
 uv sync
+uv pip install --python .venv/bin/python -e .
 
-# 1. Quantize Qwen2.5-0.5B locally to 4-bit & 8-bit MLX (one-time)
+# 1. Pipe notes or ingest a transcript/recording straight into local memory + structured JSON
+cat notes.txt | .venv/bin/brieflocal distill --json --save --title "Launch Sync"
+.venv/bin/brieflocal ingest recording.m4a --export-md --json
+
+# 2. Query structured decisions, blockers, and owner-filtered actions cleanly
+.venv/bin/brieflocal decisions --json
+.venv/bin/brieflocal blockers --json
+.venv/bin/brieflocal actions --owner Priya --json
+.venv/bin/brieflocal ask "What did we decide about telemetry?" --json
+
+# 3. Connect Claude Desktop or Cursor cleanly with zero paywall
+.venv/bin/brieflocal mcp install --client claude
+.venv/bin/brieflocal mcp install --client cursor
+
+# 4. (Optional) Launch Apple Silicon MLX quantization, Whisper download & UI
 uv run python src/brieflocal/quantize.py
-
-# 2. Cache INT8 Whisper tiny.en weights locally (one-time)
 uv run python -c "from pathlib import Path; from brieflocal.stt_engine import download_model; download_model('tiny.en', Path('models'))"
-
-# 3. Verify all 99 tests (unit, edge cases, 2-pass grounding, QLoRA, MLX GPU & INT8 STT)
 uv run pytest -v
-
-# 4. Launch BriefLocal Studio (native window or 127.0.0.1 loopback browser)
-uv run flet run src/main.py
-# or
-uv run flet run --web src/main.py
+.venv/bin/brieflocal ui
 ```
 
 ---
@@ -295,12 +295,14 @@ brieflocal/
 │       ├── eval_harness.py           # Held-out 2-pass evaluation harness (Base/v1/v2)
 │       ├── publish_hf.py             # Hugging Face Hub uploader & YAML model card generator
 │       ├── hardware.py               # Per-device RAM/CPU/battery auto-tuner
-│       ├── structured.py             # Schema-enforced JSON extraction + heuristic backup
-│       ├── memory.py                 # SQLite FTS5 cross-meeting RAG & action tracker
+│       ├── structured.py             # Schema-clean grounded JSON extractor (v1.0) + heuristic backup
+│       ├── memory.py                 # SQLite FTS5 cross-meeting RAG, decisions, blockers & actions
 │       ├── vault.py                  # Obsidian YAML-frontmatter Markdown exporter
-│       ├── mcp_server.py             # Strictly read-only stdio JSON-RPC MCP server
+│       ├── mcp_config.py             # Zero-config Claude/Cursor/Claude Code/Windsurf MCP installer
+│       ├── mcp_server.py             # Free read-only stdio JSON-RPC MCP server (tools & resources)
+│       ├── cli.py                    # Zero-GUI-import lightweight CLI (distill, ingest, ask, mcp)
 │       ├── storage.py                # Local SQLite prefs & brief store (0600 perms)
-│       └── ui.py                     # Gemini-inspired responsive Studio UI (mobile/tablet/desktop)
+│       └── ui.py                     # Apple Dark HIG responsive Studio UI (mobile/tablet/desktop)
 ├── notebooks/
 │   └── brieflocal_colab_finetune.ipynb # Colab T4/L4/A100 2-round QLoRA notebook
 ├── training_data/
@@ -309,7 +311,7 @@ brieflocal/
 │   ├── heldout_scenarios.json
 │   └── v2/                           # Hard-negative retraining split (52 train / 8 valid / 8 test)
 ├── benchmarks/                       # M2 quantization & Colab A100 evaluation reports
-├── tests/                            # 99 automated tests across 9 test modules
+├── tests/                            # 104 automated tests across 10 test modules
 ├── CONTRIBUTING.md · SECURITY.md · CHANGELOG.md · STRATEGY.md
 └── PRIVACY.md · TERMS.md · THIRD_PARTY_NOTICES.md
 ```

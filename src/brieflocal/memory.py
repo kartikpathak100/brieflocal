@@ -179,17 +179,101 @@ class MeetingMemory:
             ).fetchall()
         return [Hit(int(r["mid"]), r["title"], r["created_at"], r["text"], round(-float(r["s"]), 3)) for r in rows]
 
-    def open_action_items(self) -> list[dict[str, Any]]:
+    def open_action_items(
+        self,
+        owner: str | None = None,
+        include_done: bool = False,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if not include_done:
+            clauses.append("a.done = 0")
+        if owner and owner.strip():
+            o = owner.strip()
+            clauses.append("(LOWER(a.owner) = LOWER(?) OR LOWER(a.owner) LIKE LOWER(?))")
+            params.extend([o, f"{o} %"])
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         with self._conn() as c:
             rows = c.execute(
-                "SELECT a.id, a.owner, a.task, a.due, m.title, m.created_at FROM action_items a "
-                "JOIN meetings m ON m.id = a.meeting_id WHERE a.done = 0 ORDER BY a.id DESC"
+                f"SELECT a.id, a.meeting_id, a.owner, a.task, a.due, a.done, m.title, m.created_at "
+                f"FROM action_items a JOIN meetings m ON m.id = a.meeting_id "
+                f"{where} ORDER BY a.id DESC",
+                params,
             ).fetchall()
-        return [dict(r) for r in rows]
+        out = []
+        for r in rows:
+            item = dict(r)
+            item["done"] = bool(item["done"])
+            out.append(item)
+        return out
 
     def set_action_done(self, item_id: int, done: bool = True) -> None:
         with self._conn() as c:
             c.execute("UPDATE action_items SET done = ? WHERE id = ?", (1 if done else 0, item_id))
+
+    def list_decisions(self, query: str | None = None, limit: int = 25) -> list[dict[str, Any]]:
+        """List extracted decisions across saved meetings, optionally filtered by substring."""
+        q = (query or "").strip().lower()
+        results: list[dict[str, Any]] = []
+        for m in self.list_meetings():
+            st = m.structured or {}
+            raw = list(st.get("decisions", []) or []) + list(st.get("final_decisions", []) or [])
+            seen: set[str] = set()
+            for dec in raw:
+                text = str(dec).strip()
+                if not text:
+                    continue
+                low = text.lower()
+                if low in seen:
+                    continue
+                seen.add(low)
+                if q and q not in low and q not in m.title.lower():
+                    continue
+                results.append(
+                    {
+                        "meeting_id": m.id,
+                        "title": m.title,
+                        "date": m.created_at,
+                        "decision": text,
+                    }
+                )
+                if len(results) >= int(limit):
+                    return results
+        return results
+
+    def list_blockers(self, query: str | None = None, limit: int = 25) -> list[dict[str, Any]]:
+        """List extracted root blockers and risks across saved meetings."""
+        q = (query or "").strip().lower()
+        results: list[dict[str, Any]] = []
+        for m in self.list_meetings():
+            st = m.structured or {}
+            seen: set[str] = set()
+            candidates: list[tuple[str, str]] = []
+            for item in list(st.get("blockers", []) or []) + list(st.get("root_causes", []) or []):
+                candidates.append(("blocker", str(item).strip()))
+            for item in list(st.get("risks", []) or []):
+                candidates.append(("risk", str(item).strip()))
+            for kind, text in candidates:
+                if not text:
+                    continue
+                low = text.lower()
+                if low in seen:
+                    continue
+                seen.add(low)
+                if q and q not in low and q not in m.title.lower():
+                    continue
+                results.append(
+                    {
+                        "meeting_id": m.id,
+                        "title": m.title,
+                        "date": m.created_at,
+                        "blocker": text,
+                        "kind": kind,
+                    }
+                )
+                if len(results) >= int(limit):
+                    return results
+        return results
 
     def wipe_all(self) -> None:
         with self._conn() as c:

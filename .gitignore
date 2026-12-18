@@ -11,3 +11,4 @@ src/brieflocal/native/mic_recorder
 .DS_Store
 build/
 dist/
+*.egg-info/

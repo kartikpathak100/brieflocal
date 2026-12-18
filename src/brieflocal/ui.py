@@ -2478,7 +2478,7 @@ class BriefLocalApp:
                     content=ft.Column(
                         [
                             ft.Text(
-                                "Read-only access to your local SQLite meeting memory for Claude Desktop or Cursor.",
+                                "100% Free & Zero-Config Local MCP — plug meeting decisions, blockers, and actions into Claude or Cursor in one command:",
                                 size=12,
                                 color=Palette.MUTED,
                             ),
@@ -2488,8 +2488,20 @@ class BriefLocalApp:
                                 border=ft.Border.all(1, _HAIRLINE),
                                 border_radius=ft.BorderRadius.all(8),
                                 content=ft.Text(
-                                    '{"mcpServers": {"brieflocal": {"command": "<project>/.venv/bin/python", '
-                                    '"args": ["<project>/src/brieflocal/mcp_server.py"]}}}',
+                                    "brieflocal mcp install --client claude\n"
+                                    "brieflocal mcp install --client cursor",
+                                    size=11,
+                                    color=Palette.PRIMARY,
+                                    selectable=True,
+                                ),
+                            ),
+                            ft.Container(
+                                padding=ft.Padding.all(12),
+                                bgcolor=Palette.SIDEBAR,
+                                border=ft.Border.all(1, _HAIRLINE),
+                                border_radius=ft.BorderRadius.all(8),
+                                content=ft.Text(
+                                    '{"mcpServers": {"brieflocal": {"command": "<project>/.venv/bin/brieflocal-mcp", "args": []}}}',
                                     size=11,
                                     color=Palette.MUTED,
                                     selectable=True,
