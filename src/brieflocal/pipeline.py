@@ -7,7 +7,11 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-_SPEAKER_LINE_RE = re.compile(r"^([A-Z][A-Za-z0-9_.-]{1,24}(?:\s+[A-Z][A-Za-z0-9_.-]{1,24})?):\s*(.*)$")
+_SPEAKER_LINE_RE = re.compile(
+    r"^(?:\[\d{1,2}:\d{2}(?::\d{2})?\]\s*)?"
+    r"([A-Z][A-Za-z0-9_.-]{1,24}(?:\s+[A-Z][A-Za-z0-9_.-]{1,24})?)"
+    r"(?:\s*\([^)\n]{1,40}\))?:\s*(.*)$"
+)
 _TIME_OR_DAY_TOKEN_RE = re.compile(
     r"\b(\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?|monday|tuesday|wednesday|thursday|friday|"
     r"saturday|sunday|today|tomorrow|tonight|yesterday|morning|afternoon|evening|night|"
@@ -111,7 +115,7 @@ def segment_by_speaker_turns(
     text: str,
     max_turns: int = 16,
     overlap_turns: int = 3,
-    max_chars_per_chunk: int = 4800,
+    max_chars_per_chunk: int = 3600,
 ) -> list[str]:
     """Split a meeting transcript into overlapping blocks of speaker turns keeping `Name:` intact."""
     turns = _parse_turns(text)
@@ -162,7 +166,9 @@ Extract verified JSON with these exact 4 keys (use [] if a category does not app
 Rules:
 - Do NOT copy raw transcript lines verbatim and NEVER write first-person quotes ('I will...', 'I'll...', 'We can...'). Rewrite every item as a concise third-person summary, decision, or imperative action item (<= 20 words each).
 - Scan through the VERY LAST speaker turn before finishing so late-breaking trade-offs, final owners, and deadlines are never missed.
-- Keep each section compact (1-4 bullets max) so all 4 JSON keys—especially action_items—complete cleanly without cutoff.
+- Extract EVERY distinct agenda topic present in <chunk> (keep bullets concise, <= 20 words each, so all 4 JSON keys—especially action_items—complete cleanly without cutoff).
+- Preserve exact future tense and environment scope (staging vs. production): NEVER say an issue "was mitigated" or "was fixed" when deployment is planned later or staging-only.
+- Keep strategic decisions in "final_decisions" and individual owner+deadline deliverables in "action_items" without duplicating the same bullet across both.
 - Read negations carefully (if someone says "No, it will NOT collapse", do not flip it).
 - Do NOT invent job titles, clock times, or days not spoken in <chunk>. Use "none" if no deadline was spoken.
 - Assign each action item ONLY to the speaker who actually committed to doing it or explicitly agreed to own it—never another speaker who questioned or summarized it.
@@ -175,7 +181,11 @@ def _looks_like_raw_dict(text: str) -> bool:
     return stripped.startswith("{") and ("':" in stripped or '":' in stripped)
 
 
-_CLEAN_SPEAKER_PREFIX_RE = re.compile(r"^[A-Z][A-Za-z0-9_.-]{1,24}(?:\s+[A-Z][A-Za-z0-9_.-]{1,24})?:\s*")
+_CLEAN_SPEAKER_PREFIX_RE = re.compile(
+    r"^(?:\[\d{1,2}:\d{2}(?::\d{2})?\]\s*)?"
+    r"[A-Z][A-Za-z0-9_.-]{1,24}(?:\s+[A-Z][A-Za-z0-9_.-]{1,24})?"
+    r"(?:\s*\([^)\n]{1,40}\))?:\s*"
+)
 _CLEAN_FILLER_PREFIX_RE = re.compile(r"^(?:okay|alright|yeah|cool|look|well|so)[,:\s]+", re.I)
 _CLEAN_FIRST_PERSON_RE = re.compile(r"^(?:i\s+will|i['’]ll|i\s+can|we\s+will|we['’]ll)\s+", re.I)
 
@@ -438,6 +448,16 @@ def merge_and_deduplicate(records: list[dict[str, Any]]) -> tuple[dict[str, Any]
             else:
                 merged["action_items"].append({"owner": owner, "task": task, "deadline": deadline})
 
+    action_texts = [a["task"] for a in merged["action_items"]]
+    if action_texts and merged["final_decisions"]:
+        deduped_decisions: list[str] = []
+        for dec in merged["final_decisions"]:
+            if _is_near_duplicate(dec, action_texts, threshold=0.72):
+                dups += 1
+            else:
+                deduped_decisions.append(dec)
+        merged["final_decisions"] = deduped_decisions
+
     return merged, dups
 
 
@@ -456,6 +476,13 @@ def _canonical_time_tokens(text: str) -> set[str]:
         if m:
             tokens.add(m.group(1))
             tokens.add(m.group(2))
+    for hh_s, mm_s in re.findall(r"\b([01]?\d|2[0-3]):([0-5]\d)(?!\s*(?:am|pm|a\.m\.|p\.m\.))\b", text, re.I):
+        hh = int(hh_s)
+        tokens.add(f"{hh:02d}:{mm_s}")
+        tokens.add(f"{hh}:{mm_s}")
+        ampm = "am" if hh < 12 else "pm"
+        h12 = hh % 12 or 12
+        tokens.update({f"{h12}{ampm}", f"{h12}:{mm_s}{ampm}", str(h12), ampm})
     return tokens
 
 
@@ -586,7 +613,7 @@ def ground_check(
     return grounded, report
 
 
-def _sanitize_tldr(raw_tldr: str) -> str:
+def _sanitize_tldr(raw_tldr: str, max_sentences: int = 3) -> str:
     """Strip headers, bulleted lists, and raw dicts so Pass 2 never duplicates brief sections."""
     text = raw_tldr.strip()
     if not text:
@@ -606,7 +633,7 @@ def _sanitize_tldr(raw_tldr: str) -> str:
     if not text or _looks_like_raw_dict(text) or "{" in text or "}" in text:
         return ""
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
-    return " ".join(sentences[:2]) if sentences else text
+    return " ".join(sentences[:max_sentences]) if sentences else text
 
 
 def render_grounded_brief(
@@ -615,24 +642,27 @@ def render_grounded_brief(
     raw_text: str | None = None,
     report: GroundingReport | None = None,
 ) -> str:
-    """Pass 2: Render deduplicated, grounded sections cleanly with an optional 2-sentence TL;DR."""
+    """Pass 2: Render deduplicated, grounded sections cleanly with an optional 2-3 sentence TL;DR."""
     tldr = ""
     if complete_fn is not None:
         compact_facts = json.dumps(grounded, ensure_ascii=False)
+        multi_topic = len(grounded.get("root_causes", [])) > 2 or len(grounded.get("final_decisions", [])) > 3
+        sent_goal = "3 concise sentences" if multi_topic else "2 concise sentences"
         tldr_prompt = (
             f"Grounded meeting facts:\n{compact_facts}\n\n"
-            "Write a 2-sentence TL;DR summarizing the root issue, the final agreed fix, and the rollout timeline. "
-            "Write ONLY two plain prose sentences with NO headings, NO markdown sections, and NO bullet lists. "
+            f"Write {sent_goal} for a TL;DR covering ALL major agenda topics, agreed fixes, and timelines in the grounded facts. "
+            "Preserve exact future tense and environment scope (staging vs. production): NEVER say an issue 'was mitigated' or 'was fixed' if the fix is only scheduled or deploying to staging first. "
+            "Write ONLY plain prose sentences with NO headings, NO markdown sections, and NO bullet lists. "
             "Do NOT invent any details outside these facts."
         )
         try:
             raw_tldr = complete_fn(
                 tldr_prompt,
-                system="Write only two plain prose sentences for a TL;DR. Never include headings or bullet lists.",
-                max_tokens=256,
+                system="Write only plain prose sentences for a TL;DR. Preserve future tense and staging vs. production status. Never include headings or bullet lists.",
+                max_tokens=320,
                 temperature=0.0,
             ).strip()
-            tldr = _sanitize_tldr(raw_tldr)
+            tldr = _sanitize_tldr(raw_tldr, max_sentences=3 if multi_topic else 2)
         except Exception:
             tldr = ""
 

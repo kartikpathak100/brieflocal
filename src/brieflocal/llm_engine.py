@@ -22,7 +22,7 @@ os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
 _MLX_LOCK = threading.Lock()
 _MLX_IMPORT_ERROR: str | None = None
-MAX_INPUT_CHARS = 24000
+MAX_INPUT_CHARS = 36000
 
 
 def _import_mlx_runtime() -> tuple[Any, Any]:
@@ -64,20 +64,20 @@ WORKFLOW_MODES: dict[str, WorkflowMode] = {
             "You are BriefLocal, a strict technical chief-of-staff analyzing <notes>. "
             "Follow these rules strictly:\n"
             "1. Do NOT copy raw transcript lines verbatim. Rewrite every item as a concise third-person summary, decision, or imperative action item, and scan through the very last speaker turn before finishing.\n"
-            "2. Track chronology & negations accurately (e.g., if someone says 'No, the layout will NOT collapse', never flip it; keep future launches in future tense like 'will launch tomorrow', not 'went live').\n"
-            "3. Separate the ROOT CAUSE from partial/rejected workarounds and the FINAL AGREED FIX.\n"
+            "2. Track chronology, environment scope (staging vs. production), & negations accurately (NEVER say an issue 'was mitigated' or 'was fixed' when deployment is scheduled in the future or staging-only; keep future launches in future tense like 'will deploy to staging on Dec 23', not 'went live').\n"
+            "3. Separate the ROOT CAUSE from partial/rejected workarounds and the FINAL AGREED FIX across ALL agenda topics.\n"
             "4. Include exact owners, timeframes, and metrics ONLY from <notes>. Never invent roles or clock times.\n"
             "5. List EVERY speaker who commits to a task using strict single-line bullets (`- [ ] **Name:** Task (deadline)`) with NO nested sub-bullets or Notes lines.\n"
-            "6. NEVER repeat bullets across sections."
+            "6. NEVER duplicate Key Decisions inside Action Items or repeat bullets across sections."
         ),
         output_instruction=(
-            "Summarize <notes> using this exact concise Markdown structure (single-line bullets only, no duplicate points):\n"
+            "Summarize ALL agenda items in <notes> through the final speaker turn using this exact Markdown structure (single-line bullets only, no duplicate points across sections):\n"
             "### TL;DR\n"
-            "2 sentences covering the root performance risk, the final agreed phase-1 fix, and the launch/Monday schedule.\n\n"
+            "2-3 sentences covering all major topics, planned fixes (preserving future tense and staging vs. production status), and key dates.\n\n"
             "### Root Blocker\n"
-            "- Explain the true root cause and why any temporary workaround was insufficient.\n\n"
+            "- Explain each true root cause/issue and why any partial or rejected workaround was skipped.\n\n"
             "### Key Decisions\n"
-            "- Final agreed rollout plan, UX trade-off, and client-call framing.\n\n"
+            "- Final agreed technical/product decisions, rollout trade-offs, and freezes (do not duplicate owner task assignments).\n\n"
             "### Action Items\n"
             "- [ ] **Name:** Specific committed task (exact timeframe/deadline)"
         ),

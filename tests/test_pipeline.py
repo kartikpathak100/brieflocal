@@ -12,6 +12,8 @@ from brieflocal.pipeline import (
     _fallback_extract_chunk,
     count_speaker_turns,
     extract_speakers,
+    count_speaker_turns,
+    extract_speakers,
     format_risk_radar_output,
     ground_check,
     merge_and_deduplicate,
@@ -597,3 +599,70 @@ def test_risk_radar_postpass_regex_and_topic_grounding() -> None:
     assert "Worker pod hits 1.8 GB RAM on 60 MB CSV; load balancer kills pod." in out
     assert "Billing export timezone bug left on UTC until Q1." in out
     assert "Arjun still owes Meera the Q4 post-mortem doc link." in out
+
+
+def test_timestamped_role_turns_chunking_cross_dedup_and_24h_times() -> None:
+    turns = [
+        "[00:00] Arjun (PM): Eight agenda items today.",
+        "[02:15] Dev (Infra/Backend): Primary RDS hit max_connections 500 four times causing API 500s.",
+        "[08:20] Dev (Infra/Backend): Deploying PgBouncer on staging by Wednesday, December 23.",
+        "[13:15] Siddharth (Mobile): Field ops reported 14 offline sync overwrite cases.",
+        "[21:30] Arjun (PM): Third item is Enterprise SSO SAML cert expiry on Jan 17 at 00:00 UTC.",
+        "[26:15] Sneha (CS/Ops): Sneha is on PTO Dec 24 through Dec 29; Kabir handles swaps.",
+        "[29:45] Meera (Platform): Cloudflare image bill jumped to $1,180; keep /blog/* excluded.",
+        "[36:25] Priya (Backend): Switch billing invoice PDF to decimal.js after Dec 31.",
+        "[45:05] Meera (Platform): Run HNSW index rebuild on comments tonight at 02:00 UTC.",
+        "[51:30] Siddharth (Mobile): Fix Step 3 onboarding modal above the fold by Dec 24.",
+        "[53:20] Meera (Platform): Sunday Dec 27 08:00 to 20:00 UTC primary on-call is uncovered.",
+        "[56:30] Priya (Backend): Arjun still owes the signed NDA for the logistics beta customer.",
+        "[58:40] Arjun (PM): Announcing soft freeze on new analytics cron jobs until Dev approves.",
+    ]
+    # Pad with realistic long context lines so char-based chunking produces >= 3 chunks
+    transcript = "\n".join(turns + [f"[{30 + i}:00] Dev (Infra/Backend): " + ("detail " * 80) for i in range(18)])
+    assert count_speaker_turns(transcript) == len(turns) + 18
+    speakers = extract_speakers(transcript)
+    for name in ("Arjun", "Dev", "Siddharth", "Sneha", "Meera", "Priya"):
+        assert name in speakers
+
+    chunks = segment_by_speaker_turns(transcript)
+    assert len(chunks) >= 3
+    assert "[00:00]" in chunks[0]
+    assert "[58:40]" in chunks[0] or any("[58:40]" in c for c in chunks)
+
+    # Cross-section dedup drops final_decisions duplicates of action_items
+    merged, dups = merge_and_deduplicate(
+        [
+            {
+                "root_causes": ["Comments HNSW index rebuild silently failed out of disk space."],
+                "partial_workarounds": [],
+                "final_decisions": [
+                    "Run HNSW index rebuild on comments tonight at 02:00 UTC",
+                    "Keep /blog/* excluded from strict resize width allowlist.",
+                ],
+                "action_items": [
+                    {
+                        "owner": "Meera",
+                        "task": "Run HNSW index rebuild on comments tonight at 02:00 UTC",
+                        "deadline": "tonight at 02:00 UTC",
+                    }
+                ],
+            }
+        ]
+    )
+    assert dups >= 1
+    assert len(merged["final_decisions"]) == 1
+    assert "/blog/*" in merged["final_decisions"][0]
+
+    # 24-hour UTC clock grounding allows both 02:00 UTC and 2:00 AM UTC
+    grounded, report = ground_check(
+        {
+            "root_causes": [],
+            "partial_workarounds": [],
+            "final_decisions": ["HNSW rebuild runs at 2:00 AM UTC tonight."],
+            "action_items": [],
+        },
+        raw_text=transcript,
+        chunks_processed=len(chunks),
+    )
+    assert len(grounded["final_decisions"]) == 1
+    assert report.ungrounded_claims_dropped == 0
