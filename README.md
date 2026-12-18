@@ -322,7 +322,9 @@ brieflocal/
 │   ├── heldout_scenarios.json
 │   └── v2/                           # Hard-negative retraining split (52 train / 8 valid / 8 test)
 ├── benchmarks/                       # M2 quantization & Colab A100 evaluation reports
-├── tests/                            # 110 automated tests across 11 test modules
+├── sql/                              # SQLite DDL, FTS5 triggers, views & analytical queries
+├── php_portal/                       # PHP 8 + PDO SQLite dark companion web portal
+├── tests/                            # Automated tests across 11 test modules
 ├── CONTRIBUTING.md · SECURITY.md · CHANGELOG.md · STRATEGY.md
 └── PRIVACY.md · TERMS.md · THIRD_PARTY_NOTICES.md
 ```
