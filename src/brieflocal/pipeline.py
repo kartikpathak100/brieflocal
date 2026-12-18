@@ -755,6 +755,67 @@ _SELF_WAIT_RE = re.compile(
     re.IGNORECASE,
 )
 _WAIT_CLAUSE_RE = re.compile(r"\b(?:is\s+)?waiting on\s+(.+?)[.\s]*$", re.IGNORECASE)
+_FEW_SHOT_LEAK_RE = re.compile(
+    r"\b(?:elena|marco|cupcakes?|wedding\s+cake|frosted|dessert\s+table|paper\s+plates?|porcelain|outdoor\s+tasting)\b",
+    re.IGNORECASE,
+)
+_SPECULATIVE_CAVEAT_RE = re.compile(
+    r"\b(?:may|might|could)\s+(?:introduce|cause|lead\s+to|trigger|impact)\s+"
+    r"(?:delays?|performance(?:\s+issues?)?|regressions?|instability|stability\s+issues?)\b",
+    re.IGNORECASE,
+)
+_CAVEAT_NOUNS = ("delay", "performance", "regression", "stabilit", "instabilit")
+_RISK_TOPIC_BOILERPLATE = _RISK_STOPWORDS | {
+    "waiting", "risk", "risks", "blocker", "blockers", "trade", "tradeoff", "launch", "pending",
+    "open", "dependency", "dependencies", "item", "items", "task", "tasks", "note", "noted",
+    "none", "before", "after", "until", "while", "using", "avoid", "touching", "updating",
+    "update", "missing", "explicit", "issue", "issues", "problem", "rollout",
+}
+
+
+def _topic_stem(tok: str) -> str:
+    if len(tok) > 5 and tok.endswith("ing"):
+        return tok[:-3]
+    if len(tok) > 4 and tok.endswith("ed"):
+        return tok[:-2]
+    if len(tok) > 4 and tok.endswith("es"):
+        return tok[:-2]
+    if len(tok) > 4 and tok.endswith("s"):
+        return tok[:-1]
+    return tok
+
+
+def _extract_topic_stems(text: str, strip_boilerplate: bool = False) -> set[str]:
+    drop = _RISK_TOPIC_BOILERPLATE if strip_boilerplate else _RISK_STOPWORDS
+    return {
+        _topic_stem(tok)
+        for tok in re.findall(r"[a-z0-9]{3,}", text.lower())
+        if tok not in drop
+    }
+
+
+def _is_topic_grounded(bullet: str, raw_text: str, raw_lower: str, raw_stems: set[str]) -> bool:
+    for m in _FEW_SHOT_LEAK_RE.finditer(bullet):
+        if m.group(0).lower() not in raw_lower:
+            return False
+    if not raw_text.strip():
+        return True
+    if _SPECULATIVE_CAVEAT_RE.search(bullet):
+        if not any(noun in raw_lower for noun in _CAVEAT_NOUNS):
+            return False
+    bullet_stems = _extract_topic_stems(bullet, strip_boilerplate=True)
+    if not bullet_stems:
+        return True
+    matched = sum(
+        1
+        for s in bullet_stems
+        if s in raw_stems or (len(s) >= 5 and any(r.startswith(s[:5]) for r in raw_stems))
+    )
+    if matched == 0:
+        return False
+    if len(bullet_stems) >= 5 and (matched / len(bullet_stems)) < 0.20:
+        return False
+    return True
 
 
 def _clean_risk_bullet(raw: str) -> str:
@@ -779,6 +840,8 @@ def format_risk_radar_output(
     - Renders '- None noted.' for any empty subsection.
     """
     speakers = _extract_risk_speakers(raw_text) if raw_text else []
+    raw_lower = (raw_text or "").lower()
+    raw_stems = _extract_topic_stems(raw_text, strip_boilerplate=False) if raw_text else set()
     buckets: dict[str, list[str]] = {k: [] for k in _RISK_SECTION_ORDER}
     leaked_actions: list[str] = []
     current: str | None = None
@@ -818,6 +881,8 @@ def format_risk_radar_output(
         last_wait_clause: str | None = None
         wait_streak = 0
         for bullet in buckets[section]:
+            if not _is_topic_grounded(bullet, raw_text, raw_lower, raw_stems):
+                continue
             toks = _risk_norm_tokens(bullet, speakers)
             if not toks:
                 continue

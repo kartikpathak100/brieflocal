@@ -560,3 +560,40 @@ def test_risk_radar_prompt_rules_and_guardrail_formatter() -> None:
     assert "Updating QA sheet (Priya) is waiting on Dev's PR." in dep_cleaned
     assert "Wiring progress endpoint (Priya) is waiting on Dev's PR." in dep_cleaned
     assert "Running encoding smoke check (Rohan) is waiting on Dev's PR." not in dep_cleaned
+
+
+def test_risk_radar_postpass_regex_and_topic_grounding() -> None:
+    transcript = (
+        "[00:24] Priya (Backend): Anything over 50 MB hits 30-second gateway timeout.\n"
+        "[00:52] Dev (Infra/Backend): Load balancer kills worker pod at 1.8 GB RAM on 60 MB CSV.\n"
+        "[01:28] Dev (Infra/Backend): We'll switch to chunked streaming by Friday.\n"
+        "[06:16] Priya (Backend): Is the billing export timezone bug fixed or left on UTC until Q1?\n"
+        "[06:44] Meera (Platform): Arjun still owes Meera the Q4 post-mortem doc link.\n"
+    )
+    noisy = (
+        "### Root Blockers\n"
+        "- Worker pod hits 1.8 GB RAM on 60 MB CSV; load balancer kills pod.\n"
+        "- Migrating legacy Oracle payroll cluster to Kubernetes before Q3 audit.\n\n"
+        "### Accepted Trade-Offs & Launch Risks\n"
+        "- Outdoor tasting: using paper plates to avoid hauling porcelain before Monday.\n"
+        "- Chunked streaming may introduce delays during rollout.\n"
+        "- Billing export timezone bug left on UTC until Q1.\n\n"
+        "### Open Dependencies\n"
+        "- Boxing the dessert table trays (Elena) is waiting on Marco's frosted wedding cake.\n"
+        "- Arjun still owes Meera the Q4 post-mortem doc link.\n"
+    )
+    out = format_risk_radar_output(noisy, raw_text=transcript)
+    # Few-shot bakery leaks dropped
+    assert "paper plates" not in out.lower()
+    assert "porcelain" not in out.lower()
+    assert "elena" not in out.lower()
+    assert "wedding cake" not in out.lower()
+    # Unmentioned speculative caveat dropped
+    assert "may introduce delays" not in out.lower()
+    # Off-topic hallucination dropped
+    assert "oracle payroll" not in out.lower()
+    assert "kubernetes" not in out.lower()
+    # Legitimate transcript-grounded items preserved
+    assert "Worker pod hits 1.8 GB RAM on 60 MB CSV; load balancer kills pod." in out
+    assert "Billing export timezone bug left on UTC until Q1." in out
+    assert "Arjun still owes Meera the Q4 post-mortem doc link." in out
