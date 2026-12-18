@@ -502,6 +502,8 @@ def test_risk_radar_prompt_rules_and_guardrail_formatter() -> None:
     assert "Dependency direction:" in sys_p
     assert "Rejected vs. accepted:" in sys_p
     assert "Before/after metrics:" in sys_p
+    assert "Example of CORRECT classification" in sys_p
+    assert "Updating the dashboard (Alice) is waiting on Bob's queue PR." in sys_p
     assert "None noted." in out_p
     assert "<Blocked task or pending ask> is waiting on <blocker/owner>" in out_p
 
