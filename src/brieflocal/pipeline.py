@@ -750,6 +750,13 @@ def _match_risk_heading(line: str) -> str | None:
     return None
 
 
+_SELF_WAIT_RE = re.compile(
+    r"\(([A-Za-z][A-Za-z0-9_-]{1,30})(?:[,/][^)]*)?\)[^.\n]*?\bwaiting on\s+([A-Za-z][A-Za-z0-9_-]{1,30})\b",
+    re.IGNORECASE,
+)
+_WAIT_CLAUSE_RE = re.compile(r"\b(?:is\s+)?waiting on\s+(.+?)[.\s]*$", re.IGNORECASE)
+
+
 def _clean_risk_bullet(raw: str) -> str:
     s = re.sub(r"^\s*(?:[-*•]+|\d+[.)])\s*(?:\[[ xX]\]\s*)?", "", raw).strip()
     if not s or _looks_like_raw_dict(s) or _RISK_EMPTY_RE.match(s):
@@ -808,6 +815,8 @@ def format_risk_radar_output(
     seen_token_sets: list[set[str]] = []
     final_buckets: dict[str, list[str]] = {k: [] for k in _RISK_SECTION_ORDER}
     for section in _RISK_SECTION_ORDER:
+        last_wait_clause: str | None = None
+        wait_streak = 0
         for bullet in buckets[section]:
             toks = _risk_norm_tokens(bullet, speakers)
             if not toks:
@@ -816,6 +825,20 @@ def format_risk_radar_output(
                 _risk_token_overlap(toks, act_toks) > 0.75 for act_toks in action_token_sets
             ):
                 continue
+            if section == "Open Dependencies":
+                self_m = _SELF_WAIT_RE.search(bullet)
+                if self_m and self_m.group(1).lower() == self_m.group(2).lower():
+                    continue
+                wait_m = _WAIT_CLAUSE_RE.search(bullet)
+                if wait_m:
+                    clause = re.sub(r"[^a-z0-9]+", " ", wait_m.group(1).lower()).strip()
+                    wait_streak = wait_streak + 1 if clause == last_wait_clause else 1
+                    last_wait_clause = clause
+                    if wait_streak > 2:
+                        continue
+                else:
+                    last_wait_clause = None
+                    wait_streak = 0
             if any(_risk_token_overlap(toks, prev_toks) > 0.75 for prev_toks in seen_token_sets):
                 continue
             seen_token_sets.append(toks)

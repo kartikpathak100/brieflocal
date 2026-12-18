@@ -503,7 +503,9 @@ def test_risk_radar_prompt_rules_and_guardrail_formatter() -> None:
     assert "Rejected vs. accepted:" in sys_p
     assert "Before/after metrics:" in sys_p
     assert "Example of CORRECT classification" in sys_p
-    assert "Updating the dashboard (Alice) is waiting on Bob's queue PR." in sys_p
+    assert "Boxing the dessert table trays (Elena) is waiting on Marco's frosted wedding cake." in sys_p
+    assert "dashboard" not in sys_p.lower()
+    assert "demo chart" not in sys_p.lower()
     assert "None noted." in out_p
     assert "<Blocked task or pending ask> is waiting on <blocker/owner>" in out_p
 
@@ -542,3 +544,19 @@ def test_risk_radar_prompt_rules_and_guardrail_formatter() -> None:
     assert "chunked streaming" not in cleaned
     assert "### Open Dependencies\n- None noted." in cleaned
     assert "Disabling old synchronous endpoint flag after rollout risks mobile web fallback traffic" in cleaned
+
+    # Self-dependency and >2 consecutive identical 'waiting on' blocker-clause guardrails
+    dep_md = (
+        "### Root Blockers\n- None noted.\n\n"
+        "### Accepted Trade-Offs & Launch Risks\n- None noted.\n\n"
+        "### Open Dependencies\n"
+        "- Pushing Android hotfix (Meera) is waiting on Meera's hotfix.\n"
+        "- Updating QA sheet (Priya) is waiting on Dev's PR.\n"
+        "- Wiring progress endpoint (Priya) is waiting on Dev's PR.\n"
+        "- Running encoding smoke check (Rohan) is waiting on Dev's PR.\n"
+    )
+    dep_cleaned = format_risk_radar_output(dep_md, raw_text=raw_transcript)
+    assert "waiting on Meera" not in dep_cleaned
+    assert "Updating QA sheet (Priya) is waiting on Dev's PR." in dep_cleaned
+    assert "Wiring progress endpoint (Priya) is waiting on Dev's PR." in dep_cleaned
+    assert "Running encoding smoke check (Rohan) is waiting on Dev's PR." not in dep_cleaned
