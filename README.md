@@ -41,6 +41,7 @@
   <a href="#qlora-finetuning">Colab QLoRA &amp; Weights</a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="TUTORIAL.md">Tutorial</a> ·
+  <a href="docs/se/INDEX.md">SE Docs (SRS/SDD)</a> ·
   <a href="STRATEGY.md">Competitive Strategy</a>
 </p>
 
@@ -285,7 +286,8 @@ brieflocal/
 │   └── PULL_REQUEST_TEMPLATE.md
 ├── docs/
 │   ├── hero-banner.svg               # Custom dark vector header banner
-│   └── preview-studio.png            # Gemini-inspired 3-tier Studio screenshot
+│   ├── preview-studio.png            # Gemini-inspired 3-tier Studio screenshot
+│   └── se/                           # IEEE SRS, SDD (UML/DFD/ER), Test Plan, RTM, SPMP & Manual
 ├── src/
 │   ├── main.py                       # Loopback (127.0.0.1) + no_cdn Flet entrypoint
 │   └── brieflocal/
