@@ -91,10 +91,25 @@ def _render_markdown_brief(data: dict[str, Any], title: str | None = None) -> st
     return "\n".join(lines)
 
 
+def _apply_glossary_to_text(text: str, repo: str | None, vocab: str | None) -> tuple[str, Any, list[dict[str, str]]]:
+    if not repo and not vocab:
+        return text, None, []
+    from brieflocal.glossary import build_glossary, fix_transcript_typos
+
+    glossary = build_glossary(repo, vocab)
+    fixed, corrections = fix_transcript_typos(text, glossary)
+    return fixed, glossary, corrections
+
+
 def _cmd_distill(ns: argparse.Namespace) -> int:
     text = _read_text_input(ns.source)
+    text, glossary, typo_fixes = _apply_glossary_to_text(text, ns.repo, ns.vocab)
     complete, backend_label = _llm_completer(ns.model, ns.fast)
     structured, method = extract_grounded_structured(text, complete=complete)
+    if glossary is not None:
+        from brieflocal.glossary import link_entities
+
+        structured = link_entities(structured, glossary)
     title = ns.title or (
         Path(ns.source).stem.replace("-", " ").replace("_", " ").strip()
         if ns.source and ns.source != "-"
@@ -112,6 +127,7 @@ def _cmd_distill(ns: argparse.Namespace) -> int:
             "title": title,
             "method": method,
             "model": backend_label,
+            "typo_fixes": typo_fixes,
             **structured,
         }
         if saved_id is not None:
@@ -130,7 +146,8 @@ def _cmd_ingest(ns: argparse.Namespace) -> int:
         raise SystemExit(f"File not found: {src}")
 
     audio_seconds = 0.0
-    if src.suffix.lower() in _AUDIO_EXTS:
+    ext = src.suffix.lower()
+    if ext in _AUDIO_EXTS:
         from brieflocal.stt_engine import LocalSTTEngine
         from brieflocal.voice_recorder import normalize_audio_file
 
@@ -141,12 +158,21 @@ def _cmd_ingest(ns: argparse.Namespace) -> int:
         audio_seconds = res.audio_duration_sec
         if norm_wav != src and norm_wav.parent.name.startswith("brieflocal_"):
             norm_wav.unlink(missing_ok=True)
+    elif ext in (".vtt", ".srt"):
+        from brieflocal.watcher import parse_caption_file
+
+        transcript = parse_caption_file(src)
     else:
         transcript = src.read_text(encoding="utf-8")
 
+    transcript, glossary, typo_fixes = _apply_glossary_to_text(transcript, ns.repo, ns.vocab)
     title = ns.title or src.stem.replace("-", " ").replace("_", " ").strip() or "Ingested Meeting"
     complete, backend_label = _llm_completer(ns.model, ns.fast)
     structured, method = extract_grounded_structured(transcript, complete=complete)
+    if glossary is not None:
+        from brieflocal.glossary import link_entities
+
+        structured = link_entities(structured, glossary)
     rendered = _render_markdown_brief(structured, title=title)
 
     mem = _mem(ns.db)
@@ -174,6 +200,7 @@ def _cmd_ingest(ns: argparse.Namespace) -> int:
             "method": method,
             "model": backend_label,
             "audio_seconds": audio_seconds,
+            "typo_fixes": typo_fixes,
             "exported_markdown": exported_path,
             **structured,
         }
@@ -224,13 +251,14 @@ def _cmd_ask(ns: argparse.Namespace) -> int:
 
 def _cmd_search(ns: argparse.Namespace) -> int:
     mem = _mem(ns.db)
-    hits = mem.search(ns.query, k=ns.limit)
+    hits = mem.search(ns.query, k=ns.limit, mode=ns.mode)
     rows = [
         {
             "meeting_id": h.meeting_id,
             "title": h.title,
             "date": h.created_at,
             "score": h.score,
+            "match_type": h.match_type,
             "text": h.text,
         }
         for h in hits
@@ -241,7 +269,7 @@ def _cmd_search(ns: argparse.Namespace) -> int:
         print("No matching meetings found.")
     else:
         for h in rows:
-            print(f"[{h['meeting_id']}] {h['title']} ({h['date']}, score={h['score']}): {h['text'][:180]}")
+            print(f"[{h['meeting_id']}] {h['title']} ({h['date']}, {h['match_type']}={h['score']}): {h['text'][:180]}")
     return 0
 
 
@@ -254,7 +282,12 @@ def _cmd_actions(ns: argparse.Namespace) -> int:
         else:
             print(f"Marked action item {ns.done} complete.")
         return 0
-    rows = mem.open_action_items(owner=ns.owner, include_done=ns.all)
+    rows = mem.open_action_items(
+        owner=ns.owner,
+        include_done=ns.all,
+        overdue_only=ns.overdue,
+        reference_date=ns.ref_date,
+    )
     if ns.json:
         print(json.dumps(rows, indent=2, ensure_ascii=False))
     elif not rows:
@@ -264,7 +297,8 @@ def _cmd_actions(ns: argparse.Namespace) -> int:
             mark = "x" if r["done"] else " "
             who = f"{r['owner']}: " if r["owner"] else ""
             due = f" (due {r['due']})" if r["due"] else ""
-            print(f"- [{mark}] (#{r['id']}) {who}{r['task']}{due} [{r['title']}]")
+            ov = " [OVERDUE]" if r.get("is_overdue") else ""
+            print(f"- [{mark}] (#{r['id']}) {who}{r['task']}{due}{ov} [{r['title']}]")
     return 0
 
 
@@ -291,6 +325,127 @@ def _cmd_blockers(ns: argparse.Namespace) -> int:
     else:
         for r in rows:
             print(f"- [{r['kind'].upper()}] {r['title']} (#{r['meeting_id']}): {r['blocker']}")
+    return 0
+
+
+def _cmd_history(ns: argparse.Namespace) -> int:
+    mem = _mem(ns.db)
+    res = mem.get_decision_history(ns.topic, limit=ns.limit)
+    if ns.json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif not res["timeline"]:
+        print(f"No historical decisions found matching '{ns.topic}'.")
+    else:
+        rev_tag = " [REVERSAL DETECTED]" if res["has_reversal"] else ""
+        print(f"Decision History for '{res['topic']}' ({res['count']} entries){rev_tag}:")
+        for row in res["timeline"]:
+            ts = f"[{row['timestamp']}] " if row["timestamp"] else ""
+            rev = f"  <-- changed from: {row['changed_from']}" if row.get("changed_from") else ""
+            print(f"- {row['date']} · {row['title']} (#{row['meeting_id']}): {row['decision']}{rev}")
+            if row.get("quote"):
+                print(f"    Evidence ({row['confidence']}): {ts}{row['quote']}")
+    return 0
+
+
+def _cmd_glossary(ns: argparse.Namespace) -> int:
+    from dataclasses import asdict
+    from brieflocal.glossary import build_glossary
+
+    gl = build_glossary(ns.repo, ns.vocab)
+    if ns.json:
+        print(json.dumps(asdict(gl), indent=2, ensure_ascii=False))
+    else:
+        print(f"Files: {len(gl.files)} · Branches: {len(gl.branches)} · Terms: {len(gl.terms)} · Aliases: {len(gl.aliases)}")
+        if gl.branches:
+            print("Branches:", ", ".join(gl.branches[:12]))
+        if gl.terms:
+            print("Sample terms:", ", ".join(gl.terms[:20]))
+    return 0
+
+
+def _cmd_sync_vault(ns: argparse.Namespace) -> int:
+    from brieflocal.vault import sync_vault
+
+    mem = _mem(ns.db)
+    res = sync_vault(mem, vault_dir=Path(ns.vault) if ns.vault else None)
+    if ns.json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    else:
+        print(f"Synced {res['exported_count']} meeting(s) -> {res['vault_dir']} (INDEX: {res['index_path']})")
+    return 0
+
+
+def _cmd_export(ns: argparse.Namespace) -> int:
+    from brieflocal.exporter import create_github_issues, export_linear_payload, export_todo_md
+
+    mem = _mem(ns.db)
+    items = mem.open_action_items(owner=ns.owner, overdue_only=ns.overdue)
+    if ns.meeting_id is not None:
+        items = [it for it in items if int(it.get("meeting_id", -1)) == int(ns.meeting_id)]
+
+    if ns.format == "todo":
+        res = export_todo_md(items, ns.out)
+        if ns.json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        else:
+            print(f"Exported {res['added']} action item(s) to {res['path']} ({res['skipped']} skipped).")
+        return 0
+
+    if ns.format == "github":
+        res_gh = create_github_issues(items, repo=ns.repo, labels=ns.label, apply=ns.apply)
+        if ns.json:
+            print(json.dumps(res_gh, indent=2, ensure_ascii=False))
+        else:
+            for r in res_gh:
+                status = r.get("url") or ("created" if r.get("executed") else "dry-run")
+                print(f"- {r['title']} [{status}]")
+        return 0
+
+    res_lin = export_linear_payload(items, team_key=ns.team_key, labels=ns.label)
+    if ns.json:
+        print(json.dumps(res_lin, indent=2, ensure_ascii=False))
+    else:
+        for r in res_lin:
+            print(f"- [{r['teamKey']}] {r['title']} (assignee={r['assigneeName']})")
+    return 0
+
+
+def _cmd_watch(ns: argparse.Namespace) -> int:
+    from brieflocal.glossary import build_glossary
+    from brieflocal.watcher import scan_once, watch_folder
+
+    mem = _mem(ns.db)
+    glossary = build_glossary(ns.repo, ns.vocab) if (ns.repo or ns.vocab) else None
+    complete, _ = _llm_completer(ns.model, ns.fast)
+    vault_dir = Path(ns.vault) if ns.vault else None
+
+    if ns.once:
+        ingested = scan_once(
+            ns.dir,
+            mem=mem,
+            complete=complete,
+            glossary=glossary,
+            stt_model=ns.stt_model,
+            export_md=ns.export_md,
+            vault_dir=vault_dir,
+        )
+    else:
+        ingested = watch_folder(
+            ns.dir,
+            mem=mem,
+            interval_sec=ns.interval,
+            max_cycles=ns.max_cycles,
+            complete=complete,
+            glossary=glossary,
+            stt_model=ns.stt_model,
+            export_md=ns.export_md,
+            vault_dir=vault_dir,
+        )
+
+    if ns.json:
+        print(json.dumps(ingested, indent=2, ensure_ascii=False))
+    else:
+        print(f"Processed {len(ingested)} new/updated file(s) from {ns.dir}.")
     return 0
 
 
@@ -358,16 +513,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_distill.add_argument("--save", action="store_true", help="Save meeting and structured items to memory")
     p_distill.add_argument("--fast", "--no-llm", action="store_true", dest="fast", help="Deterministic zero-LLM mode")
     p_distill.add_argument("--model", default=None, help="Local MLX model variant id")
+    p_distill.add_argument("--repo", default=None, help="Workspace repo path for glossary & entity linking")
+    p_distill.add_argument("--vocab", default=None, help="Custom vocabulary JSON/txt for typo normalization")
     p_distill.add_argument("--db", default=None, help="Custom SQLite memory.db path")
     p_distill.set_defaults(func=_cmd_distill)
 
-    p_ingest = sub.add_parser("ingest", help="Ingest transcript (.txt/.md) or audio file into local memory & vault.")
-    p_ingest.add_argument("path", help="Path to transcript or audio recording")
+    p_ingest = sub.add_parser("ingest", help="Ingest transcript (.txt/.md/.vtt/.srt) or audio file into memory & vault.")
+    p_ingest.add_argument("path", help="Path to transcript, caption, or audio recording")
     p_ingest.add_argument("--title", default=None, help="Meeting title")
     p_ingest.add_argument("--json", action="store_true", help="Output strict normalized JSON")
     p_ingest.add_argument("--fast", "--no-llm", action="store_true", dest="fast", help="Deterministic zero-LLM mode")
     p_ingest.add_argument("--model", default=None, help="Local MLX model variant id")
     p_ingest.add_argument("--stt-model", default="tiny.en", help="Whisper INT8 model id (default: tiny.en)")
+    p_ingest.add_argument("--repo", default=None, help="Workspace repo path for glossary & entity linking")
+    p_ingest.add_argument("--vocab", default=None, help="Custom vocabulary JSON/txt for typo normalization")
     p_ingest.add_argument("--export-md", action="store_true", help="Also write YAML-frontmatter Markdown note")
     p_ingest.add_argument("--vault", default=None, help="Override Markdown export folder")
     p_ingest.add_argument("--db", default=None, help="Custom SQLite memory.db path")
@@ -381,8 +540,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_ask.add_argument("--db", default=None, help="Custom SQLite memory.db path")
     p_ask.set_defaults(func=_cmd_ask)
 
-    p_search = sub.add_parser("search", help="BM25 full-text search across saved meetings.")
-    p_search.add_argument("query", help="Search keywords")
+    p_search = sub.add_parser("search", help="Hybrid semantic + BM25 search across saved meetings.")
+    p_search.add_argument("query", help="Search keywords or natural-language question")
+    p_search.add_argument("--mode", choices=("hybrid", "keyword", "semantic"), default="hybrid", help="Retrieval mode")
     p_search.add_argument("--json", action="store_true", help="Output JSON")
     p_search.add_argument("--limit", type=int, default=5, help="Max results")
     p_search.add_argument("--db", default=None, help="Custom SQLite memory.db path")
@@ -390,6 +550,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_actions = sub.add_parser("actions", help="List or complete extracted action items.")
     p_actions.add_argument("--owner", default=None, help="Filter by owner")
+    p_actions.add_argument("--overdue", action="store_true", help="Only show overdue action items")
+    p_actions.add_argument("--ref-date", default=None, help="Reference YYYY-MM-DD date for overdue evaluation")
     p_actions.add_argument("--all", action="store_true", help="Include completed action items")
     p_actions.add_argument("--done", type=int, default=None, help="Mark action item ID complete")
     p_actions.add_argument("--json", action="store_true", help="Output JSON")
@@ -409,6 +571,55 @@ def build_parser() -> argparse.ArgumentParser:
     p_blockers.add_argument("--json", action="store_true", help="Output JSON")
     p_blockers.add_argument("--db", default=None, help="Custom SQLite memory.db path")
     p_blockers.set_defaults(func=_cmd_blockers)
+
+    p_history = sub.add_parser("history", help="Track decision timeline & reversals on a topic with evidence quotes.")
+    p_history.add_argument("topic", help="Decision topic or keyword")
+    p_history.add_argument("--limit", type=int, default=25, help="Max historical decisions")
+    p_history.add_argument("--json", action="store_true", help="Output JSON")
+    p_history.add_argument("--db", default=None, help="Custom SQLite memory.db path")
+    p_history.set_defaults(func=_cmd_history)
+
+    p_glossary = sub.add_parser("glossary", help="Inspect codebase-aware glossary & custom vocabulary terms.")
+    p_glossary.add_argument("--repo", default=".", help="Workspace repo path")
+    p_glossary.add_argument("--vocab", default=None, help="Optional custom vocabulary JSON/txt path")
+    p_glossary.add_argument("--json", action="store_true", help="Output JSON")
+    p_glossary.set_defaults(func=_cmd_glossary)
+
+    p_sync = sub.add_parser("sync-vault", help="Export all meetings & INDEX.md into a Git/Obsidian Markdown vault.")
+    p_sync.add_argument("--vault", default=None, help="Target vault folder (default: ~/BriefLocal Vault)")
+    p_sync.add_argument("--json", action="store_true", help="Output JSON")
+    p_sync.add_argument("--db", default=None, help="Custom SQLite memory.db path")
+    p_sync.set_defaults(func=_cmd_sync_vault)
+
+    p_export = sub.add_parser("export", help="Export action items to TODO.md, GitHub Issues (`gh`), or Linear payloads.")
+    p_export.add_argument("--format", choices=("todo", "github", "linear"), required=True, help="Export target format")
+    p_export.add_argument("--meeting-id", type=int, default=None, help="Scope to a single meeting ID")
+    p_export.add_argument("--owner", default=None, help="Filter action items by owner")
+    p_export.add_argument("--overdue", action="store_true", help="Export overdue action items only")
+    p_export.add_argument("--out", default="TODO.md", help="Output path for --format todo (default: TODO.md)")
+    p_export.add_argument("--repo", default=None, help="Optional owner/repo for --format github")
+    p_export.add_argument("--team-key", default="ENG", help="Team key for --format linear (default: ENG)")
+    p_export.add_argument("--label", action="append", default=None, help="Issue label (repeatable)")
+    p_export.add_argument("--apply", action="store_true", help="Execute `gh issue create` (dry-run preview if omitted)")
+    p_export.add_argument("--json", action="store_true", help="Output JSON")
+    p_export.add_argument("--db", default=None, help="Custom SQLite memory.db path")
+    p_export.set_defaults(func=_cmd_export)
+
+    p_watch = sub.add_parser("watch", help="Watch a local folder for audio, .vtt/.srt captions, or transcripts.")
+    p_watch.add_argument("dir", help="Folder path to scan/watch")
+    p_watch.add_argument("--once", action="store_true", help="Run a single scan pass and exit")
+    p_watch.add_argument("--interval", type=float, default=3.0, help="Polling interval in seconds")
+    p_watch.add_argument("--max-cycles", type=int, default=None, help="Stop after N polling cycles")
+    p_watch.add_argument("--repo", default=None, help="Workspace repo path for glossary & entity linking")
+    p_watch.add_argument("--vocab", default=None, help="Custom vocabulary JSON/txt")
+    p_watch.add_argument("--stt-model", default="tiny.en", help="Whisper INT8 model id (default: tiny.en)")
+    p_watch.add_argument("--model", default=None, help="Local MLX model variant id")
+    p_watch.add_argument("--fast", "--no-llm", action="store_true", dest="fast", help="Deterministic zero-LLM mode")
+    p_watch.add_argument("--export-md", action="store_true", help="Export Markdown files to vault")
+    p_watch.add_argument("--vault", default=None, help="Override Markdown export folder")
+    p_watch.add_argument("--json", action="store_true", help="Output JSON")
+    p_watch.add_argument("--db", default=None, help="Custom SQLite memory.db path")
+    p_watch.set_defaults(func=_cmd_watch)
 
     p_mcp = sub.add_parser("mcp", help="Zero-config local stdio MCP server & installer.")
     mcp_sub = p_mcp.add_subparsers(dest="mcp_cmd", required=True)

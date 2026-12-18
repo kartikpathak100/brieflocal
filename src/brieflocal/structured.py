@@ -32,6 +32,34 @@ SCHEMA_KEYS = (
     "quotes",
 )
 
+JSON_SCHEMA: dict[str, Any] = {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "object",
+    "required": ["summary", "blockers", "partial_workarounds", "decisions", "action_items", "risks", "quotes"],
+    "additionalProperties": False,
+    "properties": {
+        "summary": {"type": "string"},
+        "blockers": {"type": "array", "items": {"type": "string"}},
+        "partial_workarounds": {"type": "array", "items": {"type": "string"}},
+        "decisions": {"type": "array", "items": {"type": "string"}},
+        "action_items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["owner", "task", "due"],
+                "additionalProperties": False,
+                "properties": {
+                    "owner": {"type": "string"},
+                    "task": {"type": "string"},
+                    "due": {"type": "string"},
+                },
+            },
+        },
+        "risks": {"type": "array", "items": {"type": "string"}},
+        "quotes": {"type": "array", "items": {"type": "string"}},
+    },
+}
+
 PROMPT = (
     "<notes>\n{notes}\n</notes>\n\n"
     "Extract from <notes> as JSON with exactly these keys: "
@@ -68,16 +96,19 @@ def _dedupe_strs(items: Any) -> list[str]:
     return out
 
 
-def _clean_actions(raw: Any) -> list[dict[str, str]]:
-    items: list[dict[str, str]] = []
+def _clean_actions(raw: Any) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
     for it in raw if isinstance(raw, list) else []:
+        linked_files: list[str] | None = None
         if isinstance(it, dict):
             task = str(it.get("task", "")).strip()
             if not task or _looks_like_raw_dict(task):
                 continue
             owner = str(it.get("owner", "")).strip()
             due = _clean_due(it.get("due") if "due" in it else it.get("deadline", ""))
+            if isinstance(it.get("linked_files"), list):
+                linked_files = [str(f).strip() for f in it["linked_files"] if str(f).strip()]
         elif isinstance(it, str) and it.strip() and not _looks_like_raw_dict(it):
             owner, task, due = "", it.strip(), ""
         else:
@@ -85,7 +116,10 @@ def _clean_actions(raw: Any) -> list[dict[str, str]]:
         sig = (owner.lower(), task.lower())
         if sig not in seen:
             seen.add(sig)
-            items.append({"owner": owner, "task": task, "due": due})
+            row: dict[str, Any] = {"owner": owner, "task": task, "due": due}
+            if linked_files is not None:
+                row["linked_files"] = linked_files
+            items.append(row)
     return items
 
 
@@ -164,7 +198,13 @@ def normalize_structured(obj: Any) -> dict[str, Any]:
             "issues": [],
         }
     )
-    return {
+    raw_evidence = obj.get("evidence") if isinstance(obj, dict) else None
+    evidence = (
+        [dict(ev) for ev in raw_evidence if isinstance(ev, dict)]
+        if isinstance(raw_evidence, list)
+        else []
+    )
+    out: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "summary": validated["summary"],
         "blockers": validated["blockers"],
@@ -173,8 +213,189 @@ def normalize_structured(obj: Any) -> dict[str, Any]:
         "action_items": validated["action_items"],
         "risks": validated["risks"],
         "quotes": validated["quotes"],
+        "evidence": evidence,
         "grounding": grounding,
     }
+    if isinstance(obj, dict) and isinstance(obj.get("linked_entities"), dict):
+        out["linked_entities"] = obj["linked_entities"]
+    return out
+
+
+_TS_RE = re.compile(r"\[?(\d{1,2}:\d{2}(?::\d{2})?)\]?")
+
+
+def _norm_ws(s: str) -> str:
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def _jaccard_tokens(a: str, b: str) -> float:
+    ta = set(re.findall(r"[a-z0-9]{2,}", a.lower()))
+    tb = set(re.findall(r"[a-z0-9]{2,}", b.lower()))
+    if not ta or not tb:
+        return 0.0
+    return len(ta & tb) / len(ta | tb)
+
+
+_PAREN_DUE_RE = re.compile(
+    r"\s*\((?:(?:by|before|on|due)\s+)((?:tomorrow|today|tonight|monday|tuesday|wednesday|thursday|friday|"
+    r"saturday|sunday|end of \w+|\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?|\d{4}-\d{2}-\d{2})[^)]*)\)\s*$",
+    re.I,
+)
+
+
+def _strip_redundant_due_suffix(task: str, due: str) -> tuple[str, str]:
+    cleaned = re.sub(r"\s*\((?:due\s+)?(?:none|null|n/a|unspecified)\)\s*$", "", task, flags=re.I).strip()
+    inferred_due = due
+    m_paren = _PAREN_DUE_RE.search(cleaned)
+    if m_paren:
+        if not inferred_due:
+            inferred_due = m_paren.group(1).strip()
+        cleaned = cleaned[: m_paren.start()].strip()
+    if inferred_due:
+        due_clean = re.sub(r"^(?:by|before|on|due)\s+", "", inferred_due.strip(), flags=re.I).strip()
+        if due_clean:
+            cleaned = re.sub(
+                rf"\s*\((?:(?:by|before|on|due)\s+)?{re.escape(due_clean)}\)\s*$",
+                "",
+                cleaned,
+                flags=re.I,
+            ).strip()
+            cleaned = re.sub(
+                rf"(?:\s+(?:by|before|on)\s+{re.escape(due_clean)})(?=\s+(?:by|before|on)\s+{re.escape(due_clean)}$)",
+                "",
+                cleaned,
+                flags=re.I,
+            ).strip()
+    return cleaned, inferred_due
+
+
+def _postprocess_structured(data: dict[str, Any], raw_text: str) -> dict[str, Any]:
+    """Deterministically normalize speaker owners, strip redundant deadline suffixes, and deduplicate actions."""
+    speakers = extract_speakers(raw_text)
+    speaker_map = {sp.lower(): sp for sp in speakers}
+    first_map = {sp.split()[0].lower(): sp for sp in speakers if sp.split()}
+
+    deduped_actions: list[dict[str, Any]] = []
+    for raw_act in data.get("action_items", []) or []:
+        if not isinstance(raw_act, dict):
+            continue
+        raw_owner = str(raw_act.get("owner", "")).strip()
+        clean_owner = re.split(r"\s*[\(\[/,]+", raw_owner)[0].strip() if raw_owner else ""
+        norm_owner = speaker_map.get(clean_owner.lower()) or first_map.get(clean_owner.lower()) or clean_owner
+        due = _clean_due(raw_act.get("due", ""))
+        task, due = _strip_redundant_due_suffix(str(raw_act.get("task", "")).strip(), due)
+        if not task or _looks_like_raw_dict(task):
+            continue
+
+        merged_idx: int | None = None
+        for idx, existing in enumerate(deduped_actions):
+            if existing["owner"].lower() == norm_owner.lower() and _jaccard_tokens(existing["task"], task) >= 0.72:
+                merged_idx = idx
+                break
+        cand = dict(raw_act)
+        cand.update({"owner": norm_owner, "task": task, "due": due})
+        if merged_idx is not None:
+            prev = deduped_actions[merged_idx]
+            if (due and not prev["due"]) or (len(task) > len(prev["task"]) and not (prev["due"] and not due)):
+                deduped_actions[merged_idx] = cand
+        else:
+            deduped_actions.append(cand)
+
+    data["action_items"] = deduped_actions
+    return data
+
+
+def anchor_evidence(structured: dict[str, Any], transcript: str) -> dict[str, Any]:
+    """Attach & verify verbatim transcript quote citations for every extracted decision and action item."""
+    out = dict(structured)
+    raw_lines = [ln.strip() for ln in transcript.splitlines() if ln.strip()]
+    norm_transcript = _norm_ws(transcript)
+    grounding = dict(out.get("grounding") or {})
+    issues = list(grounding.get("issues") or [])
+
+    existing_by_claim: dict[tuple[str, str], dict[str, Any]] = {}
+    for ev in out.get("evidence", []) or []:
+        if isinstance(ev, dict):
+            existing_by_claim[(str(ev.get("kind", "")), str(ev.get("text", "")).strip().lower())] = ev
+
+    def _anchor_one(kind: str, claim_text: str, model_quote: str = "") -> dict[str, Any]:
+        if model_quote.strip():
+            matched = _norm_ws(model_quote) in norm_transcript
+            if not matched:
+                issues.append(f"Unmatched {kind} quote flagged low-confidence: {model_quote[:80]}")
+                return {
+                    "kind": kind,
+                    "text": claim_text,
+                    "quote": model_quote.strip(),
+                    "timestamp": "",
+                    "confidence": "low",
+                    "verified": False,
+                }
+            ts_m = _TS_RE.search(model_quote)
+            return {
+                "kind": kind,
+                "text": claim_text,
+                "quote": model_quote.strip(),
+                "timestamp": ts_m.group(1) if ts_m else "",
+                "confidence": "high",
+                "verified": True,
+            }
+
+        claim_toks = {t for t in re.findall(r"[a-z0-9]{3,}", claim_text.lower())}
+        best_line, best_overlap = "", 0
+        for ln in raw_lines:
+            ln_toks = set(re.findall(r"[a-z0-9]{3,}", ln.lower()))
+            ov = len(claim_toks & ln_toks)
+            if ov > best_overlap:
+                best_overlap = ov
+                best_line = ln
+        if best_line and best_overlap >= 1:
+            ts_m = _TS_RE.search(best_line)
+            return {
+                "kind": kind,
+                "text": claim_text,
+                "quote": best_line[:220],
+                "timestamp": ts_m.group(1) if ts_m else "",
+                "confidence": "high" if best_overlap >= 2 else "medium",
+                "verified": True,
+            }
+        issues.append(f"No transcript evidence found for {kind}: {claim_text[:80]}")
+        return {
+            "kind": kind,
+            "text": claim_text,
+            "quote": "",
+            "timestamp": "",
+            "confidence": "low",
+            "verified": False,
+        }
+
+    evidence_rows: list[dict[str, Any]] = []
+    for dec in out.get("decisions", []) or []:
+        text = str(dec).strip()
+        if not text:
+            continue
+        prev = existing_by_claim.get(("decision", text.lower()), {})
+        evidence_rows.append(_anchor_one("decision", text, str(prev.get("quote", ""))))
+
+    for act in out.get("action_items", []) or []:
+        if not isinstance(act, dict) or not str(act.get("task", "")).strip():
+            continue
+        owner = str(act.get("owner", "")).strip()
+        task = str(act.get("task", "")).strip()
+        due = str(act.get("due", "")).strip()
+        claim = f"{owner}: {task}" if owner else task
+        if due:
+            claim = f"{claim} ({due})"
+        prev = existing_by_claim.get(("action_item", claim.lower()), {})
+        quote_hint = str(act.get("quote", "") or prev.get("quote", ""))
+        evidence_rows.append(_anchor_one("action_item", claim, quote_hint))
+
+    grounding["issues"] = issues
+    if any(not row["verified"] for row in evidence_rows):
+        grounding["verified"] = False
+    out["evidence"] = evidence_rows
+    out["grounding"] = grounding
+    return out
 
 
 def parse_json_output(text: str) -> dict[str, Any] | None:
@@ -337,6 +558,8 @@ def extract_grounded_structured(
                 "issues": report.grounding_issues,
             },
         }
+        payload = _postprocess_structured(payload, clean_text)
+        payload = anchor_evidence(payload, clean_text)
         return normalize_structured(payload), "grounded-2pass"
 
     base, method = extract_structured(clean_text, complete)
@@ -387,4 +610,6 @@ def extract_grounded_structured(
             "ungrounded_claims_dropped": 0,
             "issues": [],
         }
+    base = _postprocess_structured(base, clean_text)
+    base = anchor_evidence(base, clean_text)
     return normalize_structured(base), method

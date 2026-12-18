@@ -28,7 +28,7 @@
   <img src="https://img.shields.io/badge/License-Apache--2.0-6366F1?style=flat-square" alt="Apache-2.0 License" />
   <img src="https://img.shields.io/badge/Apple_Silicon-MLX_4--bit_%2F_8--bit-34D399?style=flat-square&logo=apple&logoColor=white" alt="Apple Silicon MLX" />
   <img src="https://img.shields.io/badge/Whisper_STT-INT8_CTranslate2-38D5F2?style=flat-square" alt="INT8 Whisper" />
-  <img src="https://img.shields.io/badge/Tests-104_Passed-81C995?style=flat-square" alt="104 Tests Passed" />
+  <img src="https://img.shields.io/badge/Tests-108_Passed-81C995?style=flat-square" alt="108 Tests Passed" />
   <img src="https://img.shields.io/badge/MCP-Read--Only_JSON--RPC-9B72CB?style=flat-square" alt="MCP Ready" />
   <img src="https://img.shields.io/badge/Air--Gapped-HF__HUB__OFFLINE%3D1-10B981?style=flat-square" alt="Offline Enforced" />
 </p>
@@ -223,9 +223,10 @@ uv run python -m brieflocal.publish_hf \
 
 <h2 id="memory-rag-mcp">Cross-Meeting SQLite FTS5 RAG, Obsidian Vault &amp; MCP Server</h2>
 
-- **Offline Cross-Meeting Memory (`src/brieflocal/memory.py`):** Indexes transcripts and rendered briefs into `90`-word overlapping chunks (`CHUNK_OVERLAP = 20`) inside SQLite WAL + `FTS5` virtual tables (`chunks_fts`), queries decisions (`list_decisions`), blockers (`list_blockers`), and owner-filtered action items (`open_action_items`), and synthesizes cited answers across weeks of calls completely offline.
-- **Zero-Lock-In Obsidian Export (`src/brieflocal/vault.py`):** Exports clean YAML-frontmatter Markdown files (`title`, `date`, `meeting_id`, `audio_seconds`, `tags: [meeting, brieflocal]`) with Summary, Decisions, Action Items checkboxes, Risks, Quotes, and raw Transcript straight to `~/BriefLocal Vault`.
-- **100% Free, Zero-Config Local MCP (`src/brieflocal/mcp_config.py`, `src/brieflocal/mcp_server.py`):** Unlike tools that gate MCP behind paid plans, BriefLocal registers its read-only stdio JSON-RPC server (`2024-11-05`) into Claude Desktop, Cursor, Claude Code, or Windsurf in one command and exposes schema-clean tools (`search_meetings`, `list_action_items`, `list_decisions`, `list_blockers`, `get_structured_brief`, `get_meeting`, `list_meetings`) plus JSON resources (`brieflocal://meetings`, `brieflocal://action-items`, `brieflocal://decisions`, `brieflocal://blockers`):
+- **Hybrid Semantic + FTS5 Cross-Meeting Memory (`src/brieflocal/embeddings.py`, `src/brieflocal/memory.py`):** Indexes transcripts and briefs into `90`-word chunks across SQLite `FTS5` + `256`-dim dense vectors (`chunk_vectors`) fused via Reciprocal Rank Fusion (`search --mode hybrid|semantic|keyword`), tracks overdue actions (`list_open_actions`), and reconstructs chronological `get_decision_history` timelines with reversal detection.
+- **Evidence-Anchored Schema Guardrails (`src/brieflocal/structured.py`):** Enforces versioned JSON (`JSON_SCHEMA`), strips duplicate deadlines/actions, normalizes speaker names, and verifies verbatim transcript quotes/timestamps (`anchor_evidence`), automatically flagging unverified quotes as `low` confidence.
+- **Codebase Glossary, Vault Sync & Issue Exporters (`src/brieflocal/glossary.py`, `src/brieflocal/vault.py`, `src/brieflocal/exporter.py`, `src/brieflocal/watcher.py`):** Scans repo files/branches and custom vocabularies to fix ASR typos (`fix_transcript_typos`) and link action items to workspace files, watches folders for `.vtt`/`.srt`/audio drops (`watch`), syncs Git/Obsidian `INDEX.md` + `[[@Speaker]]` wiki-links (`sync-vault`), and exports actions to `TODO.md`, `gh issue create`, or Linear (`export`).
+- **100% Free, Zero-Config Local MCP (`src/brieflocal/mcp_config.py`, `src/brieflocal/mcp_server.py`):** Registers read-only stdio JSON-RPC (`2024-11-05`) into Claude Desktop, Cursor, Claude Code, or Windsurf in one command, exposing 10 tools (`search_meetings`, `list_open_actions`, `get_decision_history`, `link_meeting_to_repo`, `get_structured_brief`, etc.), static resources (`meeting://latest`, `brieflocal://...`), and dynamic resource templates (`meeting://{id}`, `meeting://{id}/transcript`).
 
 ```bash
 # Zero-config 1-command install for Claude Desktop, Cursor, Claude Code, or Windsurf:
@@ -246,17 +247,20 @@ cd brieflocal
 uv sync
 uv pip install --python .venv/bin/python -e .
 
-# 1. Pipe notes or ingest a transcript/recording straight into local memory + structured JSON
-cat notes.txt | .venv/bin/brieflocal distill --json --save --title "Launch Sync"
-.venv/bin/brieflocal ingest recording.m4a --export-md --json
+# 1. Distill, ingest (.m4a/.wav/.vtt/.srt/.txt), or watch a drop folder with codebase glossary linking
+cat notes.txt | .venv/bin/brieflocal distill - --repo . --json --save --title "Launch Sync"
+.venv/bin/brieflocal ingest meeting.vtt --repo . --export-md --json
+.venv/bin/brieflocal watch ~/Recordings --once --repo . --export-md
 
-# 2. Query structured decisions, blockers, and owner-filtered actions cleanly
-.venv/bin/brieflocal decisions --json
-.venv/bin/brieflocal blockers --json
-.venv/bin/brieflocal actions --owner Priya --json
-.venv/bin/brieflocal ask "What did we decide about telemetry?" --json
+# 2. Hybrid search, overdue actions, decision history & reversals, and task exports
+.venv/bin/brieflocal search "webhook retention policy" --mode hybrid --json
+.venv/bin/brieflocal history "telemetry" --json
+.venv/bin/brieflocal actions --overdue --json
+.venv/bin/brieflocal export --format todo --out TODO.md
+.venv/bin/brieflocal export --format github --repo owner/repo   # Dry-run gh issue create commands
+.venv/bin/brieflocal sync-vault
 
-# 3. Connect Claude Desktop or Cursor cleanly with zero paywall
+# 3. Connect Claude Desktop, Cursor, or Claude Code cleanly with zero paywall
 .venv/bin/brieflocal mcp install --client claude
 .venv/bin/brieflocal mcp install --client cursor
 
@@ -295,12 +299,16 @@ brieflocal/
 │       ├── eval_harness.py           # Held-out 2-pass evaluation harness (Base/v1/v2)
 │       ├── publish_hf.py             # Hugging Face Hub uploader & YAML model card generator
 │       ├── hardware.py               # Per-device RAM/CPU/battery auto-tuner
-│       ├── structured.py             # Schema-clean grounded JSON extractor (v1.0) + heuristic backup
-│       ├── memory.py                 # SQLite FTS5 cross-meeting RAG, decisions, blockers & actions
-│       ├── vault.py                  # Obsidian YAML-frontmatter Markdown exporter
+│       ├── embeddings.py             # Offline 256-dim dense semantic vectors for SQLite hybrid search
+│       ├── structured.py             # Schema-clean grounded JSON (v1.0), dedup & evidence anchoring
+│       ├── glossary.py               # Codebase/branch/vocab STT typo fixer & entity linker
+│       ├── memory.py                 # SQLite FTS5 + vector RRF search, overdue actions & decision diffs
+│       ├── vault.py                  # Git/Obsidian Markdown vault sync, INDEX.md & [[@Speaker]] links
+│       ├── exporter.py               # TODO.md, GitHub Issues (`gh`), & Linear ticket exporter
+│       ├── watcher.py                # .vtt/.srt caption parser & incremental drop-folder watcher
 │       ├── mcp_config.py             # Zero-config Claude/Cursor/Claude Code/Windsurf MCP installer
-│       ├── mcp_server.py             # Free read-only stdio JSON-RPC MCP server (tools & resources)
-│       ├── cli.py                    # Zero-GUI-import lightweight CLI (distill, ingest, ask, mcp)
+│       ├── mcp_server.py             # Free read-only MCP server (10 tools, static & dynamic resources)
+│       ├── cli.py                    # Zero-GUI-import lightweight CLI (distill, ingest, watch, export)
 │       ├── storage.py                # Local SQLite prefs & brief store (0600 perms)
 │       └── ui.py                     # Apple Dark HIG responsive Studio UI (mobile/tablet/desktop)
 ├── notebooks/
@@ -311,7 +319,7 @@ brieflocal/
 │   ├── heldout_scenarios.json
 │   └── v2/                           # Hard-negative retraining split (52 train / 8 valid / 8 test)
 ├── benchmarks/                       # M2 quantization & Colab A100 evaluation reports
-├── tests/                            # 104 automated tests across 10 test modules
+├── tests/                            # 108 automated tests across 11 test modules
 ├── CONTRIBUTING.md · SECURITY.md · CHANGELOG.md · STRATEGY.md
 └── PRIVACY.md · TERMS.md · THIRD_PARTY_NOTICES.md
 ```
