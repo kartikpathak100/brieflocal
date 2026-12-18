@@ -682,6 +682,158 @@ def render_grounded_brief(
     return "\n".join(lines)
 
 
+_RISK_SECTION_ORDER = (
+    "Root Blockers",
+    "Accepted Trade-Offs & Launch Risks",
+    "Open Dependencies",
+)
+_RISK_TS_SPEAKER_RE = re.compile(
+    r"^(?:\[\d{1,2}:\d{2}(?::\d{2})?\]\s*)?([A-Z][A-Za-z0-9_.-]{1,24})(?:\s*\([^)]*\))?:",
+    re.M,
+)
+_RISK_EMPTY_RE = re.compile(
+    r"^(?:none|none noted|n/?a|nothing|no\s+(?:explicit\s+)?(?:root\s+blockers?|risks?|trade-?offs?|open\s+dependencies?)\s*(?:noted|recorded|identified)?)[.\s]*$",
+    re.I,
+)
+_RISK_REDUNDANT_DUE_RE = re.compile(
+    r"\s*\((?:(?:by|before|on|due)\s+)?(?:none|null|n/?a|unspecified)\)\s*$",
+    re.I,
+)
+_RISK_DUP_PAREN_DUE_RE = re.compile(
+    r"(\b(?:by|before|on)\s+([A-Za-z0-9,\s:-]{3,28}))\s*\(\s*(?:(?:by|before|on|due)\s+)?\2\s*\)",
+    re.I,
+)
+_RISK_STOPWORDS = {
+    "the", "a", "an", "and", "or", "to", "of", "in", "on", "for", "with", "by", "is", "are",
+    "be", "will", "should", "must", "needs", "need", "that", "this", "it", "from", "as", "at",
+}
+
+
+def _extract_risk_speakers(raw_text: str) -> list[str]:
+    names = list(extract_speakers(raw_text))
+    for match in _RISK_TS_SPEAKER_RE.finditer(raw_text):
+        name = match.group(1).strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def _risk_norm_tokens(text: str, speakers: list[str] | None = None) -> set[str]:
+    """Normalize bullet for >0.75 overlap checks: lowercase, strip punctuation, speaker names & stopwords."""
+    s = re.sub(r"^\s*(?:[-*•]+|\d+[.)])\s*(?:\[[ xX]\]\s*)?", "", str(text)).strip()
+    s = re.sub(r"\*\*([^*]+)\*\*:?", r"\1", s)
+    s = re.sub(r"^[A-Z][A-Za-z0-9_.-]{1,24}(?:\s*\([^)]*\))?:\s*", "", s)
+    toks = set(re.findall(r"[a-z0-9]{2,}", s.lower()))
+    toks -= _RISK_STOPWORDS
+    if speakers:
+        sp_toks = {part.lower() for sp in speakers for part in re.findall(r"[A-Za-z0-9]{2,}", sp)}
+        toks -= sp_toks
+    return toks
+
+
+def _risk_token_overlap(a: set[str], b: set[str]) -> float:
+    if not a or not b:
+        return 0.0
+    return len(a & b) / min(len(a), len(b))
+
+
+def _match_risk_heading(line: str) -> str | None:
+    clean = re.sub(r"^#{1,6}\s*|\*{1,2}|:$", "", line.strip()).strip().lower()
+    if "root blocker" in clean or clean == "blockers":
+        return "Root Blockers"
+    if "trade-off" in clean or "tradeoff" in clean or "launch risk" in clean or clean == "risks":
+        return "Accepted Trade-Offs & Launch Risks"
+    if "open dependenc" in clean or "dependencies" in clean or "open question" in clean:
+        return "Open Dependencies"
+    if "action item" in clean:
+        return "__ACTION_ITEMS__"
+    return None
+
+
+def _clean_risk_bullet(raw: str) -> str:
+    s = re.sub(r"^\s*(?:[-*•]+|\d+[.)])\s*(?:\[[ xX]\]\s*)?", "", raw).strip()
+    if not s or _looks_like_raw_dict(s) or _RISK_EMPTY_RE.match(s):
+        return ""
+    s = _RISK_REDUNDANT_DUE_RE.sub("", s).strip()
+    s = _RISK_DUP_PAREN_DUE_RE.sub(r"\1", s).strip()
+    return s
+
+
+def format_risk_radar_output(
+    markdown: str,
+    raw_text: str = "",
+    action_items: list[dict[str, Any]] | list[str] | None = None,
+) -> str:
+    """Deterministic post-processor for Risks & Open Questions Markdown output.
+
+    - Parses into canonical 3-section layout (eliminating duplicate headings).
+    - Strips raw dicts, placeholder lines, and redundant deadline suffixes.
+    - Deduplicates bullets (>0.75 normalized token overlap) against Action Items and earlier subsections.
+    - Renders '- None noted.' for any empty subsection.
+    """
+    speakers = _extract_risk_speakers(raw_text) if raw_text else []
+    buckets: dict[str, list[str]] = {k: [] for k in _RISK_SECTION_ORDER}
+    leaked_actions: list[str] = []
+    current: str | None = None
+
+    for raw_ln in (markdown or "").splitlines():
+        stripped = raw_ln.strip()
+        if not stripped:
+            continue
+        heading = _match_risk_heading(stripped)
+        if heading is not None:
+            current = heading
+            continue
+        if current is None:
+            continue
+        cleaned = _clean_risk_bullet(stripped)
+        if not cleaned:
+            continue
+        if current == "__ACTION_ITEMS__":
+            leaked_actions.append(cleaned)
+        else:
+            buckets[current].append(cleaned)
+
+    action_token_sets: list[set[str]] = []
+    for item in action_items or []:
+        text = f"{item.get('owner', '')} {item.get('task', '')}" if isinstance(item, dict) else str(item)
+        toks = _risk_norm_tokens(text, speakers)
+        if toks:
+            action_token_sets.append(toks)
+    for leaked in leaked_actions:
+        toks = _risk_norm_tokens(leaked, speakers)
+        if toks:
+            action_token_sets.append(toks)
+
+    seen_token_sets: list[set[str]] = []
+    final_buckets: dict[str, list[str]] = {k: [] for k in _RISK_SECTION_ORDER}
+    for section in _RISK_SECTION_ORDER:
+        for bullet in buckets[section]:
+            toks = _risk_norm_tokens(bullet, speakers)
+            if not toks:
+                continue
+            if section in ("Root Blockers", "Open Dependencies") and any(
+                _risk_token_overlap(toks, act_toks) > 0.75 for act_toks in action_token_sets
+            ):
+                continue
+            if any(_risk_token_overlap(toks, prev_toks) > 0.75 for prev_toks in seen_token_sets):
+                continue
+            seen_token_sets.append(toks)
+            final_buckets[section].append(bullet)
+
+    out_lines: list[str] = []
+    for idx, section in enumerate(_RISK_SECTION_ORDER):
+        if idx > 0:
+            out_lines.append("")
+        out_lines.append(f"### {section}")
+        items = final_buckets[section]
+        if items:
+            out_lines.extend(f"- {b}" for b in items)
+        else:
+            out_lines.append("- None noted.")
+    return "\n".join(out_lines)
+
+
 def run_two_pass_pipeline(
     text: str,
     complete_fn: Callable[..., str],

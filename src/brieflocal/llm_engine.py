@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from brieflocal.model_registry import ModelRegistry, resolve_model_id
-from brieflocal.pipeline import count_speaker_turns, run_two_pass_pipeline
+from brieflocal.pipeline import count_speaker_turns, format_risk_radar_output, run_two_pass_pipeline
 
 # Enforce strict offline runtime behavior for Hugging Face / Transformers tokenizers
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
@@ -153,12 +153,32 @@ WORKFLOW_MODES: dict[str, WorkflowMode] = {
         pro_only=False,
         description="Surface blockers, UX/launch trade-offs, and unresolved dependencies.",
         system_prompt=(
-            "You identify technical blockers, UX trade-offs, and launch risks strictly from <notes>. "
-            "Distinguish resolved blockers from remaining follow-up work."
+            "You are BriefLocal's strict risk & dependency analyst reading <notes>. Follow every rule:\n"
+            "1. Strict separation from Action Items: Do NOT list standalone assigned tasks with owners/deadlines "
+            "inside 'Root Blockers' or 'Open Dependencies'. Only put an item in 'Open Dependencies' if Task A "
+            "is explicitly blocked waiting on Task B or an unfulfilled side ask (format: '<Blocked task> is waiting on <blocker/owner>'). "
+            "Never repeat the same task or fact across two sections.\n"
+            "2. Zero hallucinated risks: Do NOT invent plausible downsides (e.g., 'may introduce delays', "
+            "'could impact performance') unless a speaker explicitly stated that risk in <notes>. "
+            "If a section has no genuinely mentioned entries, output '- None noted.' instead of padding.\n"
+            "3. Preserve exact tense, numeric direction, and cause/effect: Keep future commitments in future tense "
+            "('will push tomorrow morning', never 'ready for testing' or 'completed'). Keep numeric changes explicit "
+            "('reduced from 90 days to 30 days', never 'extended to 30 days'). Preserve who/what kills or triggers what.\n"
+            "4. Surface quiet operational risks & pending asks through the final turn: rollout/feature-flag fallbacks, "
+            "edge-case input/encoding crashes, PTO/demo coverage gaps, compliance deletion rules ('do not delete under X days'), "
+            "and unfulfilled side asks ('still owes link X').\n"
+            "5. Keep separate deliverables separate: never merge two distinct tasks or risks from one speaker into a single bullet. "
+            "Rewrite concisely in third person with no raw dicts or verbatim transcript dumps."
         ),
         output_instruction=(
-            "Use this exact structure (no duplicate bullets):\n### Root Blockers\n- ...\n\n"
-            "### Accepted Trade-Offs & Launch Risks\n- ...\n\n### Open Dependencies\n- ..."
+            "Output ONLY these three Markdown sections (single-line bullets, zero duplicate bullets across sections; "
+            "write '- None noted.' if a section has no explicit entries in <notes>):\n"
+            "### Root Blockers\n"
+            "- Current technical/system root causes explicitly stated (exact cause -> effect; no standalone task assignments)\n\n"
+            "### Accepted Trade-Offs & Launch Risks\n"
+            "- Explicit trade-offs, rollout/fallback caveats, encoding/edge-case risks, PTO coverage gaps, compliance limits, and deferred bugs\n\n"
+            "### Open Dependencies\n"
+            "- <Blocked task or pending ask> is waiting on <blocker/owner>"
         ),
     ),
 }
@@ -246,6 +266,14 @@ def _deterministic_fallback(text: str, mode_id: str) -> str:
         )
     if mode_id == "tone_polisher":
         return " ".join(bullets[:4])
+    if mode_id == "risk_radar":
+        raw_md = (
+            "### Root Blockers\n"
+            + ("\n".join(f"- {b}" for b in bullets[:2]) if bullets else "- None noted.")
+            + "\n\n### Accepted Trade-Offs & Launch Risks\n- None noted."
+            + "\n\n### Open Dependencies\n- None noted."
+        )
+        return format_risk_radar_output(raw_md, raw_text=text)
 
     tldr = "\n".join(f"- {b}" for b in bullets[:3])
     decisions = "\n".join(f"- {b}" for b in bullets[3:5]) or "- Confirm owners and deadlines."
@@ -464,6 +492,8 @@ class LocalLLMEngine:
                         logits_processors=logits_processors,
                         verbose=False,
                     ).strip()
+                    if mode_id == "risk_radar":
+                        output_text = format_risk_radar_output(output_text, raw_text=bounded_text)
 
                 elapsed = max(0.001, time.perf_counter() - t0)
                 out_tokens = len(tokenizer.encode(output_text))

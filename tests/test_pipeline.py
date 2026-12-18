@@ -12,6 +12,7 @@ from brieflocal.pipeline import (
     _fallback_extract_chunk,
     count_speaker_turns,
     extract_speakers,
+    format_risk_radar_output,
     ground_check,
     merge_and_deduplicate,
     pass1_extract_chunk,
@@ -489,3 +490,50 @@ def test_prompts_enforce_no_verbatim_copying_and_full_turn_scan() -> None:
         sys_p = WORKFLOW_MODES[mode_id].system_prompt
         assert "Do NOT copy raw transcript lines verbatim" in sys_p
         assert "very last speaker turn" in sys_p.lower()
+
+
+def test_risk_radar_prompt_rules_and_guardrail_formatter() -> None:
+    risk_mode = WORKFLOW_MODES["risk_radar"]
+    sys_p = risk_mode.system_prompt
+    out_p = risk_mode.output_instruction
+    assert "Strict separation from Action Items" in sys_p
+    assert "Zero hallucinated risks" in sys_p
+    assert "reduced from 90 days to 30 days" in sys_p
+    assert "None noted." in out_p
+    assert "<Blocked task or pending ask> is waiting on <blocker/owner>" in out_p
+
+    raw_transcript = (
+        "[00:24] Priya (Backend): Anything over 50 MB hits 30-second gateway timeout.\n"
+        "[00:52] Dev (Infra/Backend): Load balancer kills worker pod at 1.8 GB RAM.\n"
+        "[01:28] Dev (Infra/Backend): I can implement chunked streaming by Friday, December 25.\n"
+        "[02:15] Priya (Backend): Disable old synchronous endpoint flag after rollout.\n"
+        "[06:44] Meera (Platform): Arjun still owes the Q4 post-mortem doc link.\n"
+    )
+    noisy_md = (
+        "### Root Blockers\n"
+        "- Worker pod reads full 60 MB CSV into memory, hitting 1.8 GB RAM and load balancer kills worker pod.\n"
+        "- Dev will implement chunked streaming by Friday, December 25 (by Friday, December 25)\n"
+        "- {'raw': 'dict leak should be dropped'}\n\n"
+        "### Root Blockers\n"
+        "- Worker pod reads full 60 MB CSV into memory, hitting 1.8 GB RAM and load balancer kills worker pod.\n\n"
+        "### Accepted Trade-Offs & Launch Risks\n"
+        "- Disabling old synchronous endpoint flag after rollout risks mobile web fallback traffic (none)\n\n"
+        "### Open Dependencies\n"
+        "- Dev will implement chunked streaming by Friday, December 25\n"
+        "- None\n"
+    )
+    cleaned = format_risk_radar_output(
+        noisy_md,
+        raw_text=raw_transcript,
+        action_items=[{"owner": "Dev", "task": "Implement chunked streaming by Friday, December 25"}],
+    )
+    assert cleaned.count("### Root Blockers") == 1
+    assert cleaned.count("### Accepted Trade-Offs & Launch Risks") == 1
+    assert cleaned.count("### Open Dependencies") == 1
+    assert "{'raw'" not in cleaned
+    assert "(none)" not in cleaned.lower()
+    assert "(by Friday, December 25)" not in cleaned
+    # Dev's action item was stripped from BOTH Root Blockers and Open Dependencies
+    assert "chunked streaming" not in cleaned
+    assert "### Open Dependencies\n- None noted." in cleaned
+    assert "Disabling old synchronous endpoint flag after rollout risks mobile web fallback traffic" in cleaned
